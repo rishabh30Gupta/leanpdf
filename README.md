@@ -11,19 +11,17 @@ It is **not a general browser engine.** It implements the subset of HTML and CSS
 
 ## Why
 
-Rendering a synthetic 8,000-row invoice (about 1,150 A4 pages) from a real-world Jinja2 template. Each run was
-in its own container limited to 2 CPUs. Peak memory is the whole container, Python included.
+Synthetic documents from the reproducible benchmark in [`bench/`](bench/). Each run was in its own container
+limited to 2 CPUs. Peak memory is the whole container, Python and the generated HTML included.
 
-| Renderer | Time | Peak memory |
-|---|---|---|
-| **leanpdf** | **1.2 s** | **80 MB** |
-| wkhtmltopdf 0.12.6.1 | 38 s | 830 MB |
-| Chromium (Playwright `page.pdf`) | 30 s | 2,697 MB |
-| PlutoPrint | 37 s | 794 MB |
-| WeasyPrint 70 (4,000 rows) | 1,061 s | 4,151 MB |
+| Document | leanpdf | wkhtmltopdf | Chromium (Playwright) | PlutoPrint | WeasyPrint |
+|---|---|---|---|---|---|
+| 8,000 boxed items, 1,144 pages | **0.27 s, 32 MB** | 5.9 s, 328 MB | 4.1 s, 1,218 MB | 3.0 s, 340 MB | |
+| 10,000-row table, about 200 pages | **0.13 s, 27 MB** | 5.3 s, 161 MB | 2.6 s, 1,632 MB | 1.7 s, 202 MB | 40.9 s, 1,420 MB |
+| 50,000-row table, about 1,000 pages | **0.68 s, 83 MB** | 76.5 s, 717 MB | failed ("Printing failed") | 13.3 s, 983 MB | |
 
-About 0.6 s and 54 MB of leanpdf's figures are Python building the HTML. Rendering two such documents at the
-same time peaked at 157 MB.
+leanpdf, Chromium and wkhtmltopdf produce the same page count on the boxed-items document. See
+[`bench/README.md`](bench/README.md) for versions, method, layout agreement and how to run it yourself.
 
 ## Use from Python
 
