@@ -1,0 +1,36 @@
+<html>
+<head>
+<style>
+	table, th, td { border: 1px solid black; border-collapse: collapse; }
+	th, td { padding: 5px 5px 0px 5px; text-align: left; }
+	table td:last-child, table th:last-child { text-align: right; }
+	.muted { font-weight: normal; }
+</style>
+</head>
+<body>
+<div style="display: flex; margin-bottom: 40px;">
+	<div style="width: 300px;"><h2>Example Co.</h2><div class="muted">1 Sample Street<br>Springfield</div></div>
+	<div style="margin-left: 400px; width: 400px;">
+		<div>Invoice Number : INV-0001</div>
+		<div>Invoice Date : 2026-12-01</div>
+		<div>Account : Acme &amp; Sons</div>
+	</div>
+</div>
+
+<h3>Summary</h3>
+<table style="width: 100%;">
+	<tr><td style="width: 75%;">Line items</td><td>3</td></tr>
+	<tr><td>Subtotal</td><td>$89.97</td></tr>
+	<tr><td>Tax</td><td>$0.00</td></tr>
+	<tr><th>Total</th><th>$89.97</th></tr>
+</table>
+
+<h3>Details</h3>
+<table style="width: 100%; page-break-inside: avoid;">
+	<tr><th>Item</th><th>Date</th><th>Qty</th><th>Price</th></tr>
+	<tr><td>Standard Package</td><td>2026-11-01</td><td>1</td><td>$29.99</td></tr>
+	<tr><td>Standard Package</td><td>2026-11-02</td><td>1</td><td>$29.99</td></tr>
+	<tr><td>Standard Package</td><td>2026-11-03</td><td>1</td><td>$29.99</td></tr>
+</table>
+</body>
+</html>

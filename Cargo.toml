@@ -1,0 +1,32 @@
+[package]
+name = "leanpdf"
+version = "0.1.0"
+edition = "2021"
+description = "A small, fast, low-memory HTML-to-PDF renderer for table-heavy documents such as invoices and reports"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/rishabh30Gupta/leanpdf"
+readme = "README.md"
+keywords = ["pdf", "html", "invoice", "report", "renderer"]
+categories = ["text-processing", "rendering"]
+
+[lib]
+name = "leanpdf"
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "leanpdf"
+path = "src/main.rs"
+
+[features]
+python = ["dep:pyo3"]
+
+[dependencies]
+pdf-writer = "0.16"
+miniz_oxide = "0.9"
+png = "0.18"
+pyo3 = { version = "0.30", features = ["extension-module", "abi3-py310"], optional = true }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

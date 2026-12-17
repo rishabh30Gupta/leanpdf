@@ -1,0 +1,5 @@
+/target
+/target-py
+*.pdf
+*.so
+__pycache__/
