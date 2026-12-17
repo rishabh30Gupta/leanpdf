@@ -37,47 +37,41 @@ impl TrueType {
         if data.len() > MAX_FONT_BYTES {
             return None;
         }
-        let face = ttf_parser::Face::parse(&data, 0).ok()?;
+        let d = &data[..];
         // TrueType outlines only (the subset below rewrites glyf/loca)
-        face.raw_face().table(ttf_parser::Tag::from_bytes(b"glyf"))?;
-        let upem = face.units_per_em() as f32;
-        let hhea = face.tables().hhea;
-        let n = face.number_of_glyphs() as usize;
-        let mut cmap = vec![0u16; 0x10000];
-        if let Some(table) = face.tables().cmap {
-            for sub in table.subtables.into_iter().filter(|s| s.is_unicode()) {
-                sub.codepoints(|cp| {
-                    if cp <= 0xFFFF && cmap[cp as usize] == 0 {
-                        if let Some(g) = sub.glyph_index(cp) {
-                            if (g.0 as usize) < n {
-                                cmap[cp as usize] = g.0;
-                            }
-                        }
-                    }
-                });
-            }
+        table(d, b"glyf")?;
+        let (head, hhea, maxp, hmtx) = (table(d, b"head")?, table(d, b"hhea")?, table(d, b"maxp")?, table(d, b"hmtx")?);
+        let upem = u16_at(head, 18)? as f32;
+        if !(16.0..=16384.0).contains(&upem) {
+            return None;
         }
-        let advance = (0..n as u16).map(|g| face.glyph_hor_advance(ttf_parser::GlyphId(g)).unwrap_or(0) as f32 / upem).collect();
-        let b = face.global_bounding_box();
-        let ps_name = face
-            .names()
-            .into_iter()
-            .find(|n| n.name_id == ttf_parser::name_id::POST_SCRIPT_NAME)
-            .and_then(|n| n.to_string())
-            .unwrap_or_else(|| "Font".into())
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
-            .take(60)
-            .collect();
+        let n = u16_at(maxp, 4)? as usize;
+        let n_metrics = (u16_at(hhea, 34)? as usize).clamp(1, n.max(1));
+        let mut advance = Vec::with_capacity(n);
+        let mut last = 0;
+        for g in 0..n {
+            if g < n_metrics {
+                last = u16_at(hmtx, g * 4).unwrap_or(last);
+            }
+            advance.push(last as f32 / upem);
+        }
+        let em = |v: i16| v as f32 / upem;
+        let ascent = em(i16_at(hhea, 4)?);
+        let cap_height = table(d, b"OS/2")
+            .filter(|os2| u16_at(os2, 0).unwrap_or(0) >= 2)
+            .and_then(|os2| i16_at(os2, 88))
+            .map(em)
+            .unwrap_or(ascent);
+        let italic_angle = table(d, b"post").and_then(|p| u32_at(p, 4)).map(|v| v as i32 as f32 / 65536.0).unwrap_or(0.0);
         Some(TrueType {
-            ps_name,
-            ascent: hhea.ascender as f32 / upem,
-            descent: -(hhea.descender as f32) / upem,
-            line_gap: hhea.line_gap as f32 / upem,
-            bbox: [b.x_min as f32 / upem, b.y_min as f32 / upem, b.x_max as f32 / upem, b.y_max as f32 / upem],
-            cap_height: face.capital_height().map(|h| h as f32 / upem).unwrap_or(hhea.ascender as f32 / upem),
-            italic_angle: face.italic_angle(),
-            cmap,
+            ps_name: postscript_name(d).unwrap_or_else(|| "Font".into()),
+            ascent,
+            descent: -em(i16_at(hhea, 6)?),
+            line_gap: em(i16_at(hhea, 8)?),
+            bbox: [em(i16_at(head, 36)?), em(i16_at(head, 38)?), em(i16_at(head, 40)?), em(i16_at(head, 42)?)],
+            cap_height,
+            italic_angle,
+            cmap: char_map(d, n),
             advance,
             used: vec![0; n],
             data,
@@ -108,8 +102,8 @@ impl TrueType {
 
     /// The font program with every glyph not drawn (or needed by a drawn composite glyph) left empty.
     fn subset(&self) -> Option<Vec<u8>> {
-        let face = ttf_parser::RawFace::parse(&self.data, 0).ok()?;
-        let table = |t: &[u8; 4]| face.table(ttf_parser::Tag::from_bytes(t));
+        let d = &self.data[..];
+        let table = |t: &[u8; 4]| table(d, t);
         let head = table(b"head")?;
         let (loca, glyf) = (table(b"loca")?, table(b"glyf")?);
         let n = self.used.len();
@@ -179,6 +173,132 @@ impl TrueType {
         }
         Some(sfnt(tables))
     }
+}
+
+// ---- reading TrueType tables: every read is bounds-checked, so a broken font gives None, never a panic ----
+
+fn u16_at(d: &[u8], at: usize) -> Option<u16> {
+    Some(u16::from_be_bytes(*d.get(at..at.checked_add(2)?)?.first_chunk()?))
+}
+
+fn i16_at(d: &[u8], at: usize) -> Option<i16> {
+    u16_at(d, at).map(|v| v as i16)
+}
+
+fn u32_at(d: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_be_bytes(*d.get(at..at.checked_add(4)?)?.first_chunk()?))
+}
+
+/// A table of the font file (a single TrueType font, not a collection).
+fn table<'d>(d: &'d [u8], tag: &[u8; 4]) -> Option<&'d [u8]> {
+    let count = u16_at(d, 4)? as usize;
+    (0..count.min(256)).find_map(|i| {
+        let rec = 12 + 16 * i;
+        if d.get(rec..rec + 4)? != tag {
+            return None;
+        }
+        let (off, len) = (u32_at(d, rec + 8)? as usize, u32_at(d, rec + 12)? as usize);
+        d.get(off..off.checked_add(len)?)
+    })
+}
+
+/// Basic Multilingual Plane character -> glyph ID, from the cmap table's Unicode subtables (formats 4 and 12).
+fn char_map(d: &[u8], glyphs: usize) -> Vec<u16> {
+    let mut map = vec![0u16; 0x10000];
+    let Some(cmap) = table(d, b"cmap") else { return map };
+    // bounds the work a hostile font can cause: at most this many characters are looked at in all
+    let mut budget: u32 = 1 << 20;
+    let set = |map: &mut Vec<u16>, c: u32, g: u32| {
+        if c <= 0xFFFF && map[c as usize] == 0 && (g as usize) < glyphs {
+            map[c as usize] = g as u16;
+        }
+    };
+    let subtables = u16_at(cmap, 2).unwrap_or(0) as usize;
+    let mut found: Vec<(u8, usize)> = Vec::new();
+    for i in 0..subtables.min(64) {
+        let (Some(platform), Some(encoding), Some(off)) = (u16_at(cmap, 4 + 8 * i), u16_at(cmap, 6 + 8 * i), u32_at(cmap, 8 + 8 * i)) else {
+            break;
+        };
+        // Windows Unicode (3,1 / 3,10) and Unicode platform (0,*) subtables, full-repertoire ones first
+        let rank = match (platform, encoding) {
+            (3, 10) | (0, 4) | (0, 6) => 0,
+            (3, 1) | (0, _) => 1,
+            _ => continue,
+        };
+        found.push((rank, off as usize));
+    }
+    found.sort();
+    for (_, off) in found {
+        let Some(sub) = cmap.get(off..) else { continue };
+        match u16_at(sub, 0) {
+            Some(4) => {
+                let segs = u16_at(sub, 6).unwrap_or(0) as usize / 2;
+                for s in 0..segs {
+                    let (Some(end), Some(start), Some(delta), Some(range)) = (
+                        u16_at(sub, 14 + 2 * s),
+                        u16_at(sub, 16 + 2 * segs + 2 * s),
+                        u16_at(sub, 16 + 4 * segs + 2 * s),
+                        u16_at(sub, 16 + 6 * segs + 2 * s),
+                    ) else {
+                        break;
+                    };
+                    for c in start as u32..=end as u32 {
+                        if c == 0xFFFF || budget == 0 {
+                            break;
+                        }
+                        budget -= 1;
+                        let g = if range == 0 {
+                            (c + delta as u32) & 0xFFFF
+                        } else {
+                            let at = 16 + 6 * segs + 2 * s + range as usize + 2 * (c - start as u32) as usize;
+                            match u16_at(sub, at) {
+                                Some(0) | None => 0,
+                                Some(g) => (g as u32 + delta as u32) & 0xFFFF,
+                            }
+                        };
+                        set(&mut map, c, g);
+                    }
+                }
+            }
+            Some(12) => {
+                let groups = u32_at(sub, 12).unwrap_or(0) as usize;
+                for i in 0..groups {
+                    let (Some(start), Some(end), Some(first)) = (u32_at(sub, 16 + 12 * i), u32_at(sub, 20 + 12 * i), u32_at(sub, 24 + 12 * i)) else {
+                        break;
+                    };
+                    for c in start..=end.min(0xFFFF) {
+                        if budget == 0 {
+                            break;
+                        }
+                        budget -= 1;
+                        set(&mut map, c, first.wrapping_add(c - start));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    map
+}
+
+/// The PostScript name (name table, ID 6), reduced to the characters a PDF font name may use.
+fn postscript_name(d: &[u8]) -> Option<String> {
+    let name = table(d, b"name")?;
+    let (count, strings) = (u16_at(name, 2)? as usize, u16_at(name, 4)? as usize);
+    (0..count.min(1024)).find_map(|i| {
+        let r = 6 + 12 * i;
+        let (platform, id, len, off) = (u16_at(name, r)?, u16_at(name, r + 6)?, u16_at(name, r + 8)? as usize, u16_at(name, r + 10)? as usize);
+        if id != 6 {
+            return None;
+        }
+        let raw = name.get(strings + off..strings + off + len)?;
+        let s: String = match platform {
+            0 | 3 => char::decode_utf16(raw.as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes(*c))).filter_map(Result::ok).collect(),
+            _ => raw.iter().map(|&b| b as char).collect(),
+        };
+        let s: String = s.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(60).collect();
+        (!s.is_empty()).then_some(s)
+    })
 }
 
 /// Writes a TrueType file from (tag, data) tables, already in tag order.
