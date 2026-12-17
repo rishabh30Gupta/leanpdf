@@ -39,11 +39,12 @@ pdf_bytes = leanpdf.html_to_pdf(
 ```
 
 The GIL is released while rendering. An `<img>` whose `src` is not in `images` is left blank: nothing is fetched.
+A document or option out of bounds raises `ValueError` (see Security).
 
 ## Use from Rust or the command line
 
 ```rust
-let pdf: Vec<u8> = leanpdf::render(&html, &leanpdf::Options::default());
+let pdf: Vec<u8> = leanpdf::render(&html, &leanpdf::Options::default())?;   // Result<Vec<u8>, leanpdf::Error>
 ```
 
 ```bash
@@ -92,6 +93,13 @@ If your documents use something not listed above, check the output.
 - **Pages:** each PDF page is compressed and written as soon as it is full, so the laid-out document is never held
   in memory.
 - **Fonts:** none are embedded.
+
+## Security
+
+It never fetches URLs or reads files, has no JavaScript and contains no `unsafe` code. Hostile input gets an
+error or a bounded PDF, never a crash or a hang: input size, pages, image size, nesting depth, columns, style
+rules and lengths all have limits. See [SECURITY.md](SECURITY.md) for the threat model and the limits, and
+`tests/hostile.rs` for the tests. Dependencies are audited against RustSec in CI.
 
 ## Build
 

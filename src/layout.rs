@@ -12,6 +12,11 @@ const LINE: f32 = 1.149;
 const BASELINE: f32 = 0.921;
 /// Rows read to size table columns (long generated tables repeat one row shape).
 const SAMPLE_ROWS: usize = 100;
+/// Most columns a table can have, and the largest colspan (browsers use the same cap).
+const MAX_COLS: usize = 1000;
+
+/// <img src> -> (image index, natural width px, natural height px)
+pub type ImageLookup<'b> = dyn Fn(&str) -> Option<(usize, f32, f32)> + 'b;
 
 pub enum Op {
     Text { x: f32, y: f32, size: f32, bold: bool, text: Vec<u8> },
@@ -72,7 +77,7 @@ pub struct Layouter<'a> {
     /// Rows of a page-break-inside: avoid table, kept until the table ends.
     group: Option<Vec<Atom>>,
     pending_space: bool,
-    pub image_lookup: &'a dyn Fn(&str) -> Option<(usize, f32, f32)>,
+    pub image_lookup: &'a ImageLookup<'a>,
 }
 
 fn cells<'n>(r: NodeRef<'n, 'n>) -> impl Iterator<Item = NodeRef<'n, 'n>> + 'n {
@@ -92,14 +97,14 @@ fn info<'a>(node: NodeRef<'a, 'a>, sheet: &Stylesheet) -> ElemInfo<'a> {
 }
 
 impl<'a> Layouter<'a> {
-    pub fn new(sheet: Stylesheet, sink: Paginator, image_lookup: &'a dyn Fn(&str) -> Option<(usize, f32, f32)>) -> Self {
+    pub fn new(sheet: Stylesheet, sink: Paginator, image_lookup: &'a ImageLookup<'a>) -> Self {
         Layouter { sheet, sink, anc: Vec::new(), cur: None, group: None, pending_space: false, image_lookup }
     }
 
     pub fn style_of(&self, node: NodeRef<'a, 'a>, parent: &Style) -> (Style, ElemInfo<'a>) {
         let el = info(node, &self.sheet);
         let mut s = parent.inherit();
-        ua_defaults(&el.tag, &mut s);
+        ua_defaults(el.tag, &mut s);
         self.sheet.apply(&mut s, &el, &self.anc);
         if node.is_element() {
             if let Some(st) = node.attr("style") {
@@ -489,8 +494,9 @@ impl<'a> Layouter<'a> {
                 _ => {}
             }
         }
-        let span = |c: NodeRef<'a, 'a>| c.attr("colspan").and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(1).max(1);
-        let ncols = rows.iter().map(|r| cells(*r).map(span).sum::<usize>()).max().unwrap_or(0);
+        // colspan is capped like browsers do (1000), and so is the column count
+        let span = |c: NodeRef<'a, 'a>| c.attr("colspan").and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(1).clamp(1, MAX_COLS);
+        let ncols = rows.iter().map(|r| cells(*r).map(span).fold(0usize, |a, n| a.saturating_add(n))).max().unwrap_or(0).min(MAX_COLS);
         if ncols == 0 {
             return y;
         }
@@ -510,10 +516,13 @@ impl<'a> Layouter<'a> {
             let mut c = 0;
             for cell in cells(*r) {
                 let n = span(cell);
+                if c >= ncols {
+                    break;
+                }
                 if n == 1 && fixed[c].is_none() {
                     fixed[c] = self.style_of(cell, &rs).0.width.resolve(w);
                 }
-                c += n;
+                c = c.saturating_add(n);
             }
             self.anc.pop();
             if fixed.iter().all(Option::is_some) {
@@ -527,6 +536,9 @@ impl<'a> Layouter<'a> {
             let mut c = 0;
             for cell in cells(*r) {
                 let n = span(cell);
+                if c >= ncols {
+                    break;
+                }
                 let (cs, cel) = self.style_of(cell, &rs);
                 let pad = cs.padding[1] + cs.padding[3] + 1.0;
                 self.anc.push(cel);
@@ -541,7 +553,7 @@ impl<'a> Layouter<'a> {
                 } else if c + n <= ncols {
                     spanning.push((c, n, mn + pad, mx + pad));
                 }
-                c += n;
+                c = c.saturating_add(n);
             }
             self.anc.pop();
         }
@@ -600,7 +612,8 @@ impl<'a> Layouter<'a> {
             let mut placed: Vec<(f32, f32, f32, usize, usize, [bool; 4])> = Vec::new();
             for cell in cells(r) {
                 let n = span(cell);
-                let cw: f32 = widths[c.min(ncols - 1)..(c + n).min(ncols)].iter().sum();
+                // cells past the column cap get no width
+                let cw: f32 = if c < ncols { widths[c..(c + n).min(ncols)].iter().sum() } else { 0.0 };
                 let (cs, cel) = self.style_of(cell, &rs);
                 self.anc.push(cel);
                 let start = self.cur.as_ref().unwrap().ops.len();
@@ -614,7 +627,7 @@ impl<'a> Layouter<'a> {
                 let stop = self.cur.as_ref().unwrap().ops.len();
                 placed.push((cx, cw, h, start, stop, cs.border));
                 cx += cw;
-                c += n;
+                c = c.saturating_add(n);
             }
             let row_h = placed.iter().map(|p| p.2).fold(0.0, f32::max);
             let cur = self.cur.as_mut().unwrap();

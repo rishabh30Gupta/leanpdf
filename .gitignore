@@ -1,5 +1,5 @@
 /target
-/target-py
+/target-*
 *.pdf
 *.so
 __pycache__/

@@ -1,9 +1,12 @@
 //! leanpdf: a small, fast, low-memory HTML-to-PDF renderer for table-heavy documents.
 //!
-//! It supports the subset of HTML and CSS that generated documents (invoices, reports, statements) typically use (blocks, inline text, <br>, <b>, tables with
-//! colspan and borders, a flex row, margins, padding, widths, text-align, page-break-inside: avoid, PNG images
+//! It supports the subset of HTML and CSS that generated documents (invoices, reports, statements) typically
+//! use (blocks, inline text, <br>, <b>, tables with colspan and borders, a flex row, margins, padding, widths, text-align, page-break-inside: avoid, PNG images
 //! passed in by the caller). It never fetches anything over the network: an <img> whose src is not in
 //! `Options::images` is left blank.
+
+// The renderer itself has no unsafe code (the optional pyo3 binding generates some in its macros).
+#![cfg_attr(not(feature = "python"), forbid(unsafe_code))]
 
 mod css;
 pub mod dom;
@@ -12,6 +15,34 @@ mod metrics;
 mod pdf;
 
 use std::collections::HashMap;
+use std::fmt;
+
+/// Why a document was not rendered.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Error {
+    /// An option is out of range (non-finite or non-positive zoom, a page smaller than its margins,
+    /// compression above 10).
+    InvalidOptions(&'static str),
+    /// The HTML is larger than `Options::max_input_bytes`.
+    InputTooLarge { bytes: usize, limit: usize },
+    /// The document would need more than `Options::max_pages` pages.
+    TooManyPages { limit: usize },
+    /// An image is not a PNG this renderer can read, or is larger than `Options::max_image_pixels`.
+    BadImage(String),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::InvalidOptions(why) => write!(f, "invalid options: {why}"),
+            Error::InputTooLarge { bytes, limit } => write!(f, "HTML is {bytes} bytes, over the limit of {limit}"),
+            Error::TooManyPages { limit } => write!(f, "document needs more than {limit} pages"),
+            Error::BadImage(src) => write!(f, "image {src:?} is not a readable PNG within the size limit"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
 
 pub struct Options {
     /// Like wkhtmltopdf's --zoom: CSS px are scaled by this much.
@@ -24,6 +55,10 @@ pub struct Options {
     pub images: HashMap<String, Vec<u8>>,
     /// zlib level for page content, 0-10 (1 is fast, 6 is the usual default)
     pub compression: u8,
+    /// Limits that keep a hostile or broken document from using unbounded time or memory.
+    pub max_input_bytes: usize,
+    pub max_pages: usize,
+    pub max_image_pixels: u64,
 }
 
 impl Default for Options {
@@ -35,23 +70,34 @@ impl Default for Options {
             margin: 28.35,
             images: HashMap::new(),
             compression: 3,
+            max_input_bytes: 512 << 20,
+            max_pages: 50_000,
+            max_image_pixels: 25_000_000,
         }
     }
 }
 
-fn decode_png(data: &[u8]) -> Option<pdf::Image> {
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(data));
+fn decode_png(data: &[u8], max_pixels: u64) -> Option<pdf::Image> {
+    // the decoder's own memory limit guards against decompression bombs; the pixel check below bounds ours
+    let mut decoder = png::Decoder::new_with_limits(
+        std::io::Cursor::new(data),
+        png::Limits { bytes: (max_pixels as usize).saturating_mul(4).max(1 << 20) },
+    );
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info().ok()?;
+    let info = reader.info();
+    if info.width as u64 * info.height as u64 > max_pixels {
+        return None;
+    }
     let mut buf = vec![0; reader.output_buffer_size()?];
     let frame = reader.next_frame(&mut buf).ok()?;
     let (w, h) = (frame.width, frame.height);
     let px = &buf[..frame.buffer_size()];
-    let mut rgb = Vec::with_capacity((w * h * 3) as usize);
+    let mut rgb = Vec::with_capacity(w as usize * h as usize * 3);
     match frame.color_type {
         png::ColorType::Rgb => rgb.extend_from_slice(px),
         png::ColorType::Rgba => {
-            for p in px.chunks_exact(4) {
+            for p in px.as_chunks::<4>().0 {
                 // composite on white
                 let a = p[3] as u32;
                 for c in &p[..3] {
@@ -61,7 +107,7 @@ fn decode_png(data: &[u8]) -> Option<pdf::Image> {
         }
         png::ColorType::Grayscale => px.iter().for_each(|&g| rgb.extend_from_slice(&[g, g, g])),
         png::ColorType::GrayscaleAlpha => {
-            for p in px.chunks_exact(2) {
+            for p in px.as_chunks::<2>().0 {
                 let g = ((p[0] as u32 * p[1] as u32 + 255 * (255 - p[1] as u32)) / 255) as u8;
                 rgb.extend_from_slice(&[g, g, g]);
             }
@@ -71,8 +117,31 @@ fn decode_png(data: &[u8]) -> Option<pdf::Image> {
     Some(pdf::Image { width: w, height: h, data: miniz_oxide::deflate::compress_to_vec_zlib(&rgb, 6) })
 }
 
+fn check(html: &str, opts: &Options) -> Result<(), Error> {
+    let ok = |v: f32| v.is_finite() && v > 0.0;
+    if !ok(opts.zoom) || opts.zoom > 20.0 {
+        return Err(Error::InvalidOptions("zoom must be a finite number above 0 and at most 20"));
+    }
+    if !ok(opts.page_width) || !ok(opts.page_height) || opts.page_width > 14_400.0 || opts.page_height > 14_400.0 {
+        return Err(Error::InvalidOptions("page size must be finite, above 0 and at most 14400 pt"));
+    }
+    if !opts.margin.is_finite() || opts.margin < 0.0 || opts.page_width - 2.0 * opts.margin < 1.0 || opts.page_height - 2.0 * opts.margin < 1.0 {
+        return Err(Error::InvalidOptions("margins must leave room on the page"));
+    }
+    if opts.compression > 10 {
+        return Err(Error::InvalidOptions("compression must be 0-10"));
+    }
+    // node positions are stored as u32 offsets into the HTML
+    let limit = opts.max_input_bytes.min(u32::MAX as usize - 1);
+    if html.len() > limit {
+        return Err(Error::InputTooLarge { bytes: html.len(), limit });
+    }
+    Ok(())
+}
+
 /// Renders an HTML document to PDF bytes.
-pub fn render(html: &str, opts: &Options) -> Vec<u8> {
+pub fn render(html: &str, opts: &Options) -> Result<Vec<u8>, Error> {
+    check(html, opts)?;
     let timing = std::env::var_os("LEANPDF_TIMING").is_some();
     let t0 = std::time::Instant::now();
     let doc = dom::Doc::parse(html);
@@ -97,32 +166,33 @@ pub fn render(html: &str, opts: &Options) -> Vec<u8> {
     let mut images = Vec::new();
     let mut lookup_table: HashMap<String, (usize, f32, f32)> = HashMap::new();
     for (src, bytes) in &opts.images {
-        if let Some(img) = decode_png(bytes) {
-            lookup_table.insert(src.clone(), (images.len(), img.width as f32, img.height as f32));
-            images.push(img);
-        }
+        let img = decode_png(bytes, opts.max_image_pixels).ok_or_else(|| Error::BadImage(src.clone()))?;
+        lookup_table.insert(src.clone(), (images.len(), img.width as f32, img.height as f32));
+        images.push(img);
     }
     let lookup = |src: &str| lookup_table.get(src).copied();
 
-    let sink = pdf::Paginator::new(opts.page_width, opts.page_height, opts.margin, opts.zoom, images, opts.compression);
+    let sink = pdf::Paginator::new(opts.page_width, opts.page_height, opts.margin, opts.zoom, images, opts.compression, opts.max_pages);
     let width_px = (opts.page_width - 2.0 * opts.margin) / (opts.zoom * 0.75);
     let mut layouter = layout::Layouter::new(sheet, sink, &lookup);
     let root_style = css::Style::root();
     layouter.flow(doc.root(), &root_style, 0.0, width_px, 0.0);
-    let out = layouter.sink.finish();
+    let out = layouter.sink.finish().ok_or(Error::TooManyPages { limit: opts.max_pages })?;
     if timing {
         eprintln!("total: {:?}", t0.elapsed());
     }
-    out
+    Ok(out)
 }
 
 #[cfg(feature = "python")]
 mod python {
+    use pyo3::exceptions::PyValueError;
     use pyo3::prelude::*;
     use pyo3::types::{PyBytes, PyString};
     use std::collections::HashMap;
 
-    /// html_to_pdf(html, zoom=0.4, images=None, compression=3) -> bytes
+    /// html_to_pdf(html, zoom=0.4, images=None, compression=3) -> bytes; raises ValueError when the document or
+    /// options are out of bounds
     #[pyfunction]
     #[pyo3(signature = (html, zoom=0.4, images=None, compression=3))]
     fn html_to_pdf<'py>(
@@ -135,7 +205,7 @@ mod python {
         let opts = super::Options { zoom, images: images.unwrap_or_default(), compression, ..Default::default() };
         // borrows Python's UTF-8 copy of the string; no second copy of a large document
         let html: &str = html.to_str()?;
-        let out = py.detach(|| super::render(html, &opts));
+        let out = py.detach(|| super::render(html, &opts)).map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok(PyBytes::new(py, &out))
     }
 

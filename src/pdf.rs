@@ -34,10 +34,13 @@ pub struct Paginator {
     has_text: bool,
     font: Option<(bool, f32)>,
     compress: u8,
+    max_pages: usize,
+    /// set once the document needs more than `max_pages`; nothing more is drawn
+    overflow: bool,
 }
 
 impl Paginator {
-    pub fn new(page_w: f32, page_h: f32, margin: f32, zoom: f32, images: Vec<Image>, compress: u8) -> Paginator {
+    pub fn new(page_w: f32, page_h: f32, margin: f32, zoom: f32, images: Vec<Image>, compress: u8, max_pages: usize) -> Paginator {
         let mut pdf = Pdf::new();
         let mut next = 1;
         let mut alloc = || {
@@ -81,6 +84,8 @@ impl Paginator {
             has_text: false,
             font: None,
             compress,
+            max_pages,
+            overflow: false,
         }
     }
 
@@ -93,7 +98,10 @@ impl Paginator {
 
     /// Finds the page for an atom spanning [top, bottom], moving it (and everything after it) down to the next
     /// page when it would cross a page edge and fits on one page.
-    fn place(&mut self, top: f32, bottom: f32, movable: bool) -> usize {
+    fn place(&mut self, top: f32, bottom: f32, movable: bool) -> Option<usize> {
+        if self.overflow {
+            return None;
+        }
         let h = self.page_px;
         let t = top + self.shift;
         let b = bottom + self.shift;
@@ -103,15 +111,20 @@ impl Paginator {
             p += 1;
         }
         let p = p.max(self.page);
+        if p >= self.max_pages || !t.is_finite() {
+            self.overflow = true;
+            return None;
+        }
         while self.page < p {
             self.flush();
         }
-        p
+        Some(p)
     }
 
     pub fn atom(&mut self, a: Atom) {
-        let p = self.place(a.top, a.bottom, !a.fixed);
-        self.draw(&a.ops, p);
+        if let Some(p) = self.place(a.top, a.bottom, !a.fixed) {
+            self.draw(&a.ops, p);
+        }
     }
 
     /// Rows that should stay together: one unit if they fit on a page, else row by row.
@@ -122,9 +135,10 @@ impl Paginator {
         let top = atoms.iter().map(|a| a.top).fold(f32::MAX, f32::min);
         let bottom = atoms.iter().map(|a| a.bottom).fold(f32::MIN, f32::max);
         if bottom - top <= self.page_px {
-            let p = self.place(top, bottom, true);
-            for a in &atoms {
-                self.draw(&a.ops, p);
+            if let Some(p) = self.place(top, bottom, true) {
+                for a in &atoms {
+                    self.draw(&a.ops, p);
+                }
             }
         } else {
             for a in atoms {
@@ -216,7 +230,11 @@ impl Paginator {
         self.page += 1;
     }
 
-    pub fn finish(mut self) -> Vec<u8> {
+    /// The PDF, or None when the document needed more than `max_pages` pages.
+    pub fn finish(mut self) -> Option<Vec<u8>> {
+        if self.overflow {
+            return None;
+        }
         self.flush();
         let catalog = self.alloc();
         self.pdf.catalog(catalog).pages(self.tree);
@@ -224,6 +242,6 @@ impl Paginator {
         self.pdf.pages(self.tree).kids(self.pages.iter().copied()).count(count);
         self.pdf.type1_font(self.font_regular).base_font(Name(b"Helvetica")).encoding_predefined(Name(b"WinAnsiEncoding"));
         self.pdf.type1_font(self.font_bold).base_font(Name(b"Helvetica-Bold")).encoding_predefined(Name(b"WinAnsiEncoding"));
-        self.pdf.finish()
+        Some(self.pdf.finish())
     }
 }

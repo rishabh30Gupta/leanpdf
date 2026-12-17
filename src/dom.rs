@@ -40,6 +40,10 @@ pub struct Doc<'s> {
     tags: Vec<String>,
 }
 
+/// Deepest element nesting kept. Elements opened deeper than this are added at this depth instead of inside
+/// each other, so layout (which recurses once per level) has a fixed stack bound, whatever the input.
+pub const MAX_DEPTH: usize = 256;
+
 const VOID: &[&str] = &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
 const RAW: &[&str] = &["style", "script", "title", "textarea"];
 
@@ -52,6 +56,8 @@ impl<'s> Doc<'s> {
         let mut stack: Vec<u32> = vec![0];
         let mut i = 0usize;
         let mut lower = String::new();
+        // html, head, body already created: a second one (from an included template) is merged away
+        let (mut seen_html, mut seen_head, mut seen_body) = (false, false, false);
         while i < b.len() {
             let lt = match memchr(b'<', &b[i..]) {
                 Some(k) => i + k,
@@ -125,7 +131,7 @@ impl<'s> Doc<'s> {
                     while j < b.len() && !b[j].is_ascii_whitespace() && b[j] != b'=' && b[j] != b'>' && !(b[j] == b'/' && b.get(j + 1) == Some(&b'>')) {
                         j += 1;
                     }
-                    let name = Span { start: ns as u32, len: (j - ns).max(0) as u32 };
+                    let name = Span { start: ns as u32, len: (j - ns) as u32 };
                     while j < b.len() && b[j].is_ascii_whitespace() {
                         j += 1;
                     }
@@ -159,8 +165,13 @@ impl<'s> Doc<'s> {
                 let attr_len = d.attrs.len() as u32 - attr_start;
                 // like a browser: a second <html>, <head> or <body> (from an included template) is merged into
                 // the first one, i.e. ignored
-                let seen = |name: &str| tag_ids.get(name).map_or(false, |t| d.nodes.iter().any(|n| n.tag == *t));
-                if matches!(lower.as_str(), "html" | "body" | "head") && (seen(lower.as_str()) || (lower == "head" && seen("body"))) {
+                let skip = match lower.as_str() {
+                    "html" => std::mem::replace(&mut seen_html, true),
+                    "head" => std::mem::replace(&mut seen_head, true) || seen_body,
+                    "body" => std::mem::replace(&mut seen_body, true),
+                    _ => false,
+                };
+                if skip {
                     continue;
                 }
                 // implicit closes for table parts
@@ -185,7 +196,9 @@ impl<'s> Doc<'s> {
                     };
                     let empty = Span { start: d.attrs.len() as u32, len: 0 };
                     parent = d.append(parent, tr, empty);
-                    stack.push(parent);
+                    if stack.len() < MAX_DEPTH {
+                        stack.push(parent);
+                    }
                 }
                 let id = d.append(parent, tag, Span { start: attr_start, len: attr_len });
                 let name = d.tags[tag as usize].as_str();
@@ -196,7 +209,7 @@ impl<'s> Doc<'s> {
                         d.add_text(id, i, end - i);
                     }
                     i = memchr(b'>', &b[end..]).map_or(b.len(), |k| end + k + 1);
-                } else if !VOID.contains(&name) && !self_closing {
+                } else if !VOID.contains(&name) && !self_closing && stack.len() < MAX_DEPTH {
                     stack.push(id);
                 }
             } else {
@@ -263,16 +276,18 @@ impl<'s> Doc<'s> {
         }
     }
 
+    /// Closes open elements named in `close`, outward from the innermost, without crossing one named in `stop`
+    /// (a <tr> closes the open cell and then the open row, but not the table around them).
     fn close_within_table(&mut self, stack: &mut Vec<u32>, close: &[&str], stop: &[&str]) {
-        for k in (1..stack.len()).rev() {
+        let mut k = stack.len();
+        while k > 1 {
+            k -= 1;
             let tn = self.tag_name(stack[k]);
             if stop.contains(&tn) {
                 return;
             }
             if close.contains(&tn) {
                 stack.truncate(k);
-                // keep closing outward (a <tr> closes the open cell and then the open row)
-                return self.close_within_table(stack, close, stop);
             }
         }
     }

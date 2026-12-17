@@ -99,8 +99,8 @@ struct Compound {
 
 impl Compound {
     fn matches(&self, e: &ElemInfo) -> bool {
-        self.tag.as_deref().map_or(true, |t| t == e.tag)
-            && self.id.as_deref().map_or(true, |i| i == e.id)
+        self.tag.as_deref().is_none_or(|t| t == e.tag)
+            && self.id.as_deref().is_none_or(|i| i == e.id)
             && self.classes.iter().all(|c| e.class.split_ascii_whitespace().any(|x| x == c))
             && (!self.first || e.first)
             && (!self.last || e.last)
@@ -126,7 +126,7 @@ fn parse_compound(s: &str) -> Option<Compound> {
     let mut c = Compound::default();
     let mut rest = s;
     // tag first, then .class, #id and :pseudo parts
-    let end = rest.find(|ch| ch == '.' || ch == '#' || ch == ':').unwrap_or(rest.len());
+    let end = rest.find(['.', '#', ':']).unwrap_or(rest.len());
     let tag = &rest[..end];
     if !tag.is_empty() && tag != "*" {
         c.tag = Some(tag.to_ascii_lowercase());
@@ -135,7 +135,7 @@ fn parse_compound(s: &str) -> Option<Compound> {
     while !rest.is_empty() {
         let kind = rest.as_bytes()[0];
         let body = &rest[1..];
-        let end = body.find(|ch| ch == '.' || ch == '#' || ch == ':').unwrap_or(body.len());
+        let end = body.find(['.', '#', ':']).unwrap_or(body.len());
         let name = &body[..end];
         match kind {
             b'.' => c.classes.push(name.to_string()),
@@ -180,6 +180,9 @@ impl Stylesheet {
             }
             let decls = parse_decls(body);
             for sel in sels.split(',') {
+                if self.rules.len() >= MAX_RULES {
+                    break;
+                }
                 let parts: Option<Vec<Compound>> = sel.split_whitespace().map(parse_compound).collect();
                 let Some(parts) = parts else { continue };
                 if parts.is_empty() {
@@ -241,12 +244,28 @@ impl Stylesheet {
     }
 }
 
+/// Lengths are clamped to this many px either way, so no value can push layout to absurd sizes.
+pub const MAX_LEN: f32 = 100_000.0;
+/// Font sizes are clamped to this many px.
+pub const MAX_FONT: f32 = 1_000.0;
+/// Style rules beyond this many are ignored (each rule is tested against every element).
+pub const MAX_RULES: usize = 2_000;
+
 fn parse_len(v: &str, size: f32) -> Option<Len> {
+    parse_len_raw(v, size).map(|l| match l {
+        Len::Px(x) => Len::Px(x.clamp(-MAX_LEN, MAX_LEN)),
+        Len::Pct(x) => Len::Pct(x.clamp(-1000.0, 1000.0)),
+        Len::Auto => Len::Auto,
+    })
+}
+
+fn parse_len_raw(v: &str, size: f32) -> Option<Len> {
     let v = v.trim();
     if v == "auto" {
         return Some(Len::Auto);
     }
-    let num = |s: &str| s.trim().parse::<f32>().ok();
+    // finite numbers only: "NaN" and "inf" parse as f32 but must not reach layout
+    let num = |s: &str| s.trim().parse::<f32>().ok().filter(|x| x.is_finite());
     if let Some(n) = v.strip_suffix("px") {
         return num(n).map(Len::Px);
     }
@@ -339,12 +358,12 @@ pub fn apply_decl(s: &mut Style, prop: &str, val: &str) {
                 _ => s.align,
             }
         }
-        "font-weight" => s.bold = val == "bold" || val == "bolder" || val.parse::<u32>().map_or(false, |w| w >= 600),
+        "font-weight" => s.bold = val == "bold" || val == "bolder" || val.parse::<u32>().is_ok_and(|w| w >= 600),
         "font-size" => {
             if let Some(Len::Px(v)) = parse_len(val, size) {
-                s.size = v;
+                s.size = v.clamp(0.0, MAX_FONT);
             } else if let Some(Len::Pct(p)) = parse_len(val, size) {
-                s.size = size * p / 100.0;
+                s.size = (size * p / 100.0).clamp(0.0, MAX_FONT);
             }
         }
         "page-break-inside" | "break-inside" => s.avoid_break = val.starts_with("avoid"),
@@ -374,7 +393,7 @@ pub fn ua_defaults(tag: &str, s: &mut Style) {
                 "h5" => (0.83, 1.67),
                 _ => (0.67, 2.33),
             };
-            s.size *= scale;
+            s.size = (s.size * scale).min(MAX_FONT);
             s.bold = true;
             s.margin = [Len::Px(s.size * m), Len::Px(0.0), Len::Px(s.size * m), Len::Px(0.0)];
         }

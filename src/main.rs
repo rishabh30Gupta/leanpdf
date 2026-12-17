@@ -36,7 +36,13 @@ fn main() {
         return;
     }
     let t = Instant::now();
-    let pdf = leanpdf::render(&html, &opts);
+    let pdf = match leanpdf::render(&html, &opts) {
+        Ok(pdf) => pdf,
+        Err(e) => {
+            eprintln!("leanpdf: {e}");
+            std::process::exit(1);
+        }
+    };
     let secs = t.elapsed().as_secs_f64();
     std::fs::write(&files[1], &pdf).expect("write pdf");
     eprintln!("{} bytes of HTML -> {} bytes of PDF in {:.3} s", html.len(), pdf.len(), secs);
