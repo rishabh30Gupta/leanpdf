@@ -3,13 +3,9 @@
 //! so memory holds the parsed HTML plus one row or group at a time, never the whole laid-out document.
 
 use crate::css::{ua_defaults, Align, Display, ElemInfo, Len, Style, Stylesheet};
-use crate::metrics::{BOLD, REGULAR};
 use crate::pdf::Paginator;
 use crate::dom::NodeRef;
 
-/// Normal line height of Helvetica/Arial as a factor of the font size, and the baseline offset in a line box.
-const LINE: f32 = 1.149;
-const BASELINE: f32 = 0.921;
 /// Rows read to size table columns (long generated tables repeat one row shape).
 const SAMPLE_ROWS: usize = 100;
 /// Most columns a table can have, and the largest colspan (browsers use the same cap).
@@ -17,6 +13,25 @@ const MAX_COLS: usize = 1000;
 
 /// <img src> -> (image index, natural width px, natural height px)
 pub type ImageLookup<'b> = dyn Fn(&str) -> Option<(usize, f32, f32)> + 'b;
+
+/// A collapsed vertical margin: the largest positive and the most negative of the margins that adjoin.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Margin {
+    pos: f32,
+    neg: f32,
+}
+
+impl Margin {
+    fn of(v: f32) -> Margin {
+        Margin { pos: v.max(0.0), neg: v.min(0.0) }
+    }
+    fn join(self, o: Margin) -> Margin {
+        Margin { pos: self.pos.max(o.pos), neg: self.neg.min(o.neg) }
+    }
+    fn get(self) -> f32 {
+        self.pos + self.neg
+    }
+}
 
 pub enum Op {
     Text { x: f32, y: f32, size: f32, bold: bool, text: Vec<u8> },
@@ -56,9 +71,29 @@ pub fn to_winansi(s: &str, out: &mut Vec<u8>) {
     }
 }
 
-pub fn text_width(bytes: &[u8], size: f32, bold: bool) -> f32 {
-    let table = if bold { &BOLD } else { &REGULAR };
-    bytes.iter().map(|&b| table[b as usize] as u32).sum::<u32>() as f32 * size / 1000.0
+/// Splits a word after each hyphen between two letters or digits ("2026-11-03" -> "2026-", "11-", "03"):
+/// browsers may break a line there.
+fn hyphen_pieces(word: &str) -> impl Iterator<Item = &str> {
+    let b = word.as_bytes();
+    let mut start = 0;
+    let mut i = 1;
+    std::iter::from_fn(move || {
+        while i + 1 < b.len() {
+            let k = i;
+            i += 1;
+            if b[k] == b'-' && b[k - 1].is_ascii_alphanumeric() && b[k + 1].is_ascii_alphanumeric() {
+                let piece = &word[start..=k];
+                start = k + 1;
+                return Some(piece);
+            }
+        }
+        if start < word.len() {
+            let piece = &word[start..];
+            start = word.len();
+            return Some(piece);
+        }
+        None
+    })
 }
 
 enum Item {
@@ -131,6 +166,15 @@ impl<'a> Layouter<'a> {
                 };
             }
         }
+        if let Some(z) = self.sink.snap.0 {
+            // WebKit (wkhtmltopdf) lays out in whole device pixels
+            let px = |v: f32| (v * z).round() / z;
+            let len = |l: Len| if let Len::Px(v) = l { Len::Px(px(v)) } else { l };
+            s.width = len(s.width);
+            s.height = len(s.height);
+            s.margin = s.margin.map(len);
+            s.padding = s.padding.map(px);
+        }
         (s, el)
     }
 
@@ -160,9 +204,21 @@ impl<'a> Layouter<'a> {
     // ---- block flow -------------------------------------------------------------------------------------------
 
     /// Lays out the children of `node` in normal flow; returns the y below the last one.
-    pub fn flow(&mut self, node: NodeRef<'a, 'a>, st: &Style, x: f32, w: f32, mut y: f32) -> f32 {
+    /// Lays out the content of a block formatting context root (the document, a table cell): margins of the
+    /// content stay inside it.
+    pub fn flow(&mut self, node: NodeRef<'a, 'a>, st: &Style, x: f32, w: f32, y: f32) -> f32 {
+        let (y, m) = self.flow_m(node, st, x, w, y, false);
+        y + m.get()
+    }
+
+    /// Lays out a block's content: line boxes and child blocks, collapsing adjoining vertical margins.
+    /// `first_consumed`: the first child's top margin was already applied by the parent (it collapsed through).
+    /// Returns the y below the content and the bottom margin still pending (it may collapse further out).
+    fn flow_m(&mut self, node: NodeRef<'a, 'a>, st: &Style, x: f32, w: f32, mut y: f32, first_consumed: bool) -> (f32, Margin) {
         let mut items: Vec<Item> = Vec::new();
         self.pending_space = false;
+        let mut pending = Margin::default();
+        let mut consumed = first_consumed;
         for child in node.children() {
             match () {
                 _ if child.is_text() => self.collect_text(&child.text(), st, &mut items),
@@ -176,10 +232,20 @@ impl<'a> Layouter<'a> {
                             self.anc.pop();
                         }
                         _ => {
-                            y = self.lines(&mut items, st, x, w, y);
+                            if !items.is_empty() {
+                                // a line box separates the margins around it
+                                y += pending.get();
+                                pending = Margin::default();
+                                consumed = false;
+                                y = self.lines(&mut items, st, x, w, y);
+                            }
                             self.anc.push(el);
-                            y = self.block(child, &cs, x, w, y).0;
+                            let carried = if consumed { None } else { Some(pending) };
+                            let (bottom, mb, _) = self.block_m(child, &cs, x, w, y, carried);
                             self.anc.pop();
+                            y = bottom;
+                            pending = mb;
+                            consumed = false;
                             self.pending_space = false;
                         }
                     }
@@ -187,7 +253,50 @@ impl<'a> Layouter<'a> {
                 _ => {}
             }
         }
-        self.lines(&mut items, st, x, w, y)
+        if !items.is_empty() {
+            y += pending.get();
+            pending = Margin::default();
+            y = self.lines(&mut items, st, x, w, y);
+        }
+        (y, pending)
+    }
+
+    /// Whether a block's top (or bottom) margin collapses with its first (last) child's: a plain block with no
+    /// border or padding on that side. Tables, flex containers and cells contain their children's margins.
+    fn collapses_through(st: &Style, side: usize) -> bool {
+        matches!(st.display, Display::Block) && !st.bfc && !st.border[side] && st.padding[side] == 0.0
+            && (side == 0 || st.height == Len::Auto)
+    }
+
+    /// The top margins of the chain of first children that collapse with this block's top margin.
+    fn first_child_margin(&mut self, node: NodeRef<'a, 'a>, st: &Style, avail: f32) -> Margin {
+        if !Self::collapses_through(st, 0) {
+            return Margin::default();
+        }
+        for child in node.children() {
+            if child.is_text() {
+                if child.text().trim_ascii().is_empty() {
+                    continue;
+                }
+                return Margin::default();
+            }
+            if !child.is_element() {
+                continue;
+            }
+            let (cs, el) = self.style_of(child, st);
+            match cs.display {
+                Display::None => continue,
+                Display::Inline => return Margin::default(),
+                _ if cs.bfc => return Margin::default(),
+                _ => {
+                    self.anc.push(el);
+                    let m = Margin::of(cs.margin[0].or_zero(avail)).join(self.first_child_margin(child, &cs, avail));
+                    self.anc.pop();
+                    return m;
+                }
+            }
+        }
+        Margin::default()
     }
 
     fn collect_text(&mut self, t: &str, st: &Style, items: &mut Vec<Item>) {
@@ -200,11 +309,14 @@ impl<'a> Layouter<'a> {
                 self.pending_space = true;
             }
             first = false;
-            let mut text = Vec::with_capacity(word.len());
-            to_winansi(word, &mut text);
-            let w = text_width(&text, st.size, st.bold);
-            let space = self.pending_space && !items.is_empty() && !matches!(items.last(), Some(Item::Break { .. }));
-            items.push(Item::Word { text, w, size: st.size, bold: st.bold, space });
+            let size = self.sink.snap.font_size(st.size);
+            for (k, piece) in hyphen_pieces(word).enumerate() {
+                let mut text = Vec::with_capacity(piece.len() * 2);
+                self.sink.fonts.encode(piece, st.bold, &mut text);
+                let w = self.sink.fonts.width(&text, size, st.bold);
+                let space = k == 0 && self.pending_space && !items.is_empty() && !matches!(items.last(), Some(Item::Break { .. }));
+                items.push(Item::Word { text, w, size, bold: st.bold, space });
+            }
             self.pending_space = false;
         }
         if t.ends_with(|c: char| c.is_ascii_whitespace()) {
@@ -265,12 +377,12 @@ impl<'a> Layouter<'a> {
             while i < items.len() {
                 let (iw, sp, h) = match &items[i] {
                     Item::Word { w, size, space, bold, .. } => {
-                        let spw = if *space { REGULAR[32] as f32 * size / 1000.0 * if *bold { BOLD[32] as f32 / REGULAR[32] as f32 } else { 1.0 } } else { 0.0 };
-                        (*w, spw, size * LINE)
+                        let spw = if *space { self.sink.fonts.space_width(*size, *bold) } else { 0.0 };
+                        (*w, spw, self.sink.fonts.line(*size, self.sink.snap).0)
                     }
                     Item::Image { w, h, space, .. } => (*w, if *space { 4.4 } else { 0.0 }, *h),
                     Item::Break { size } => {
-                        line_h = line_h.max(size * LINE);
+                        line_h = line_h.max(self.sink.fonts.line(self.sink.snap.font_size(*size), self.sink.snap).0);
                         i += 1;
                         ended_by_break = true;
                         break;
@@ -299,15 +411,17 @@ impl<'a> Layouter<'a> {
                     Item::Word { text, w: iw, size, bold, space } => {
                         let spaced = k > 0 && *space;
                         if spaced {
-                            cx += REGULAR[32] as f32 * *size / 1000.0;
+                            cx += self.sink.fonts.space_width(*size, *bold);
                         }
                         // baseline: text of this size sits at the bottom of the line box
-                        let base = y + line_h - *size * LINE + *size * BASELINE;
+                        let (lh, bl) = self.sink.fonts.line(*size, self.sink.snap);
+                        let base = y + line_h - lh + bl;
                         // continue the previous word's text run when the font matches: one PDF text command per
                         // run instead of per word (the space is drawn by the font, same width as measured)
                         if let (true, Some(Op::Text { size: ps, bold: pb, text: pt, .. })) = (spaced, ops.last_mut()) {
                             if *ps == *size && *pb == *bold && run_end.is_some() {
-                                pt.push(b' ');
+                                let sp = self.sink.fonts.space(*bold);
+                                pt.extend_from_slice(&sp);
                                 pt.extend_from_slice(text);
                                 cx += *iw;
                                 run_end = Some(cx);
@@ -338,10 +452,19 @@ impl<'a> Layouter<'a> {
         y
     }
 
-    /// Lays out a block-level element at (x, y) in a containing block of width `avail`.
-    /// Returns the y below it (after its bottom margin) and its outer width.
+    /// Lays out a block-level element at (x, y) in a containing block of width `avail`, with nothing to collapse
+    /// its margins with. Returns the y below it (after its bottom margin) and its outer width.
     pub fn block(&mut self, node: NodeRef<'a, 'a>, st: &Style, x: f32, avail: f32, y: f32) -> (f32, f32) {
-        let bw = |i: usize| if st.border[i] { 1.0 } else { 0.0 };
+        let (bottom, mb, w) = self.block_m(node, st, x, avail, y, Some(Margin::default()));
+        (bottom + mb.get(), w)
+    }
+
+    /// Lays out a block-level element. `carried`: the margin above it to collapse with its top margin, or None when
+    /// its top margin was already applied (it collapsed through its parent). Returns the y of its bottom border
+    /// edge, its bottom margin (with any child margins that collapse through it), and its outer width.
+    fn block_m(&mut self, node: NodeRef<'a, 'a>, st: &Style, x: f32, avail: f32, y: f32, carried: Option<Margin>) -> (f32, Margin, f32) {
+        let bwidth = self.sink.snap.border();
+        let bw = |i: usize| if st.border[i] { bwidth } else { 0.0 };
         let mut ml = st.margin[3].or_zero(avail);
         let mr = st.margin[1].or_zero(avail);
         let mt = st.margin[0].or_zero(avail);
@@ -354,8 +477,20 @@ impl<'a> Layouter<'a> {
         if st.margin[1] == Len::Auto && st.margin[3] == Len::Auto && st.width != Len::Auto {
             ml = ((avail - w - extra) / 2.0).max(0.0);
         }
+        let through_top = Self::collapses_through(st, 0);
+        let top_margin = match carried {
+            // a float's margin never joined its parent's (first_child_margin stops at it)
+            None if st.bfc => mt,
+            None => 0.0,
+            // a float's margins do not collapse with anything around it
+            Some(c) if st.bfc => c.get() + mt,
+            Some(c) => {
+                let chain = if through_top { self.first_child_margin(node, st, avail) } else { Margin::default() };
+                c.join(Margin::of(mt)).join(chain).get()
+            }
+        };
         let bx = x + ml;
-        let by = y + mt;
+        let by = y + top_margin;
         let cx = bx + bw(3) + st.padding[3];
         let cy = by + bw(0) + st.padding[0];
 
@@ -363,12 +498,18 @@ impl<'a> Layouter<'a> {
         if grouping {
             self.group = Some(Vec::new());
         }
-        let end = match st.display {
-            Display::Table => self.table(node, st, cx, w, cy),
-            Display::Flex => self.flex(node, st, cx, w, cy),
-            _ => self.flow(node, st, cx, w, cy),
+        let (end, pending) = match st.display {
+            Display::Table => (self.table(node, st, cx, w, cy), Margin::default()),
+            Display::Flex => (self.flex(node, st, cx, w, cy), Margin::default()),
+            _ => self.flow_m(node, st, cx, w, cy, through_top),
         };
-        let ch = st.height.resolve(0.0).unwrap_or(end - cy);
+        let (end, mb_out) = if Self::collapses_through(st, 2) {
+            (end, Margin::of(mb).join(pending))
+        } else {
+            (end + pending.get(), Margin::of(mb))
+        };
+        // content height never goes below zero (children with negative margins can end above the top)
+        let ch = st.height.resolve(0.0).unwrap_or((end - cy).max(0.0));
         let bottom = cy + ch + st.padding[2] + bw(2);
         let right = cx + w + st.padding[1] + bw(1);
         if st.border.iter().any(|&b| b) && st.display != Display::Table {
@@ -383,7 +524,7 @@ impl<'a> Layouter<'a> {
             let rows = self.group.take().unwrap();
             self.sink.group(rows);
         }
-        (bottom + mb, ml + (right - bx) + mr)
+        (bottom, mb_out, ml + (right - bx) + mr)
     }
 
     /// display: flex: children side by side in one row.
@@ -424,13 +565,18 @@ impl<'a> Layouter<'a> {
                         acc.3 = true;
                     }
                     let mut buf = Vec::new();
+                    let size = self.sink.snap.font_size(st.size);
                     for (k, word) in t.split_ascii_whitespace().enumerate() {
-                        buf.clear();
-                        to_winansi(word, &mut buf);
-                        let ww = text_width(&buf, st.size, st.bold);
-                        acc.0 = acc.0.max(ww);
+                        let mut ww = 0.0f32;
+                        for piece in hyphen_pieces(word) {
+                            buf.clear();
+                            self.sink.fonts.encode(piece, st.bold, &mut buf);
+                            let pw = self.sink.fonts.width(&buf, size, st.bold);
+                            acc.0 = acc.0.max(pw);
+                            ww += pw;
+                        }
                         if acc.2 > 0.0 && (acc.3 || k > 0) {
-                            acc.2 += REGULAR[32] as f32 * st.size / 1000.0;
+                            acc.2 += self.sink.fonts.space_width(size, st.bold);
                         }
                         acc.2 += ww;
                         acc.3 = false;
@@ -463,7 +609,7 @@ impl<'a> Layouter<'a> {
                             acc.2 = 0.0;
                             acc.3 = false;
                             let extra = cs.padding[1] + cs.padding[3] + cs.margin[1].or_zero(0.0) + cs.margin[3].or_zero(0.0)
-                                + if cs.border[1] { 1.0 } else { 0.0 } + if cs.border[3] { 1.0 } else { 0.0 };
+                                + if cs.border[1] { self.sink.snap.border() } else { 0.0 } + if cs.border[3] { self.sink.snap.border() } else { 0.0 };
                             let (mn, mx) = if let Some(px) = match cs.width { Len::Px(v) => Some(v), _ => None } {
                                 (px, px)
                             } else {
@@ -500,6 +646,10 @@ impl<'a> Layouter<'a> {
         if ncols == 0 {
             return y;
         }
+        // WebKit (wkhtmltopdf) splits a collapsed 1-pixel border 0 / 1: the table's right border takes a whole
+        // device pixel inside it, so the columns share one pixel less
+        let snapping = self.sink.snap.0.is_some();
+        let w = if snapping && st.border[1] { (w - self.sink.snap.border()).max(0.0) } else { w };
 
         // column widths, like a browser's automatic table layout: explicit widths win; other columns get their
         // content's preferred (max-content) width, shrunk toward their min-content width when the table is too
@@ -521,6 +671,14 @@ impl<'a> Layouter<'a> {
                 }
                 if n == 1 && fixed[c].is_none() {
                     fixed[c] = self.style_of(cell, &rs).0.width.resolve(w);
+                } else if n > 1 {
+                    // a spanning cell's explicit width is shared by the columns it covers that have none
+                    let end = (c + n).min(ncols);
+                    if fixed[c..end].iter().all(Option::is_none) {
+                        if let Some(v) = self.style_of(cell, &rs).0.width.resolve(w) {
+                            fixed[c..end].iter_mut().for_each(|f| *f = Some(v / n as f32));
+                        }
+                    }
                 }
                 c = c.saturating_add(n);
             }
@@ -540,7 +698,7 @@ impl<'a> Layouter<'a> {
                     break;
                 }
                 let (cs, cel) = self.style_of(cell, &rs);
-                let pad = cs.padding[1] + cs.padding[3] + 1.0;
+                let pad = cs.padding[1] + cs.padding[3] + self.sink.snap.border();
                 self.anc.push(cel);
                 let (mn, mx) = self.measure(cell, &cs);
                 self.anc.pop();
@@ -588,6 +746,9 @@ impl<'a> Layouter<'a> {
                 });
             }
         }
+        if let Some(z) = self.sink.snap.0 {
+            widths = webkit_widths(&fixed, &minw, &maxw, w, z);
+        }
         let total: f32 = widths.iter().sum();
         if total > w && total > 0.0 {
             widths.iter_mut().for_each(|v| *v *= w / total);
@@ -596,6 +757,10 @@ impl<'a> Layouter<'a> {
         let mut y = y;
         let table_border = st.border;
         let nrows = rows.len();
+        // collapsed borders: each row takes up the border above it; the table's own top and bottom borders lie
+        // half outside it (in whole device pixels when snapping, so a 1-pixel outer border takes up none)
+        let bwidth = self.sink.snap.border();
+        let outer = if self.sink.snap.0.is_some() { 0.0 } else { bwidth / 2.0 };
         for (ri, r) in rows.into_iter().enumerate() {
             let (rs, rel) = self.style_of(r, st);
             if rs.display == Display::None {
@@ -610,6 +775,11 @@ impl<'a> Layouter<'a> {
             let mut cx = x;
             // (x, width, height, ops range, borders)
             let mut placed: Vec<(f32, f32, f32, usize, usize, [bool; 4])> = Vec::new();
+            let mut rb = match (table_border[0] || table_border[2], ri) {
+                (false, _) => 0.0,
+                (true, 0) => outer,
+                (true, _) => bwidth,
+            };
             for cell in cells(r) {
                 let n = span(cell);
                 // cells past the column cap get no width
@@ -618,12 +788,20 @@ impl<'a> Layouter<'a> {
                 self.anc.push(cel);
                 let start = self.cur.as_ref().unwrap().ops.len();
                 let inner_x = cx + cs.padding[3];
-                let inner_w = (cw - cs.padding[1] - cs.padding[3]).max(0.0);
-                let top = y + cs.padding[0];
+                // ... and each cell's right border takes its pixel from the cell's content box
+                let right_b = if snapping && cs.border[1] { self.sink.snap.border() } else { 0.0 };
+                let inner_w = (cw - cs.padding[1] - cs.padding[3] - right_b).max(0.0);
+                let cb = match (cs.border[0] || cs.border[2], ri) {
+                    (false, _) => 0.0,
+                    (true, 0) => outer,
+                    (true, _) => bwidth,
+                };
+                rb = rb.max(cb);
+                let top = y + cb + cs.padding[0];
                 let end = self.flow(cell, &cs, inner_x, inner_w, top);
                 self.anc.pop();
                 let content_h = end - top;
-                let h = cs.height.resolve(0.0).unwrap_or(0.0).max(content_h) + cs.padding[0] + cs.padding[2];
+                let h = cs.height.resolve(0.0).unwrap_or(0.0).max(content_h) + cs.padding[0] + cs.padding[2] + cb;
                 let stop = self.cur.as_ref().unwrap().ops.len();
                 placed.push((cx, cw, h, start, stop, cs.border));
                 cx += cw;
@@ -645,7 +823,8 @@ impl<'a> Layouter<'a> {
                         }
                     }
                 }
-                let (l, t, rgt, b) = (px, y, px + pw, y + row_h);
+                // lines are centred on the border they draw
+                let (l, t, rgt, b) = (px, y + rb / 2.0, px + pw, y + row_h + rb / 2.0);
                 if border[0] { cur.ops.push(Op::Line { x1: l, y1: t, x2: rgt, y2: t }); }
                 if border[2] { cur.ops.push(Op::Line { x1: l, y1: b, x2: rgt, y2: b }); }
                 if border[3] { cur.ops.push(Op::Line { x1: l, y1: t, x2: l, y2: b }); }
@@ -653,11 +832,15 @@ impl<'a> Layouter<'a> {
             }
             // the table's own border (visible where cells have none), drawn per row so it splits across pages
             let (tl, tr_) = (x, x + w);
-            if table_border[3] { cur.ops.push(Op::Line { x1: tl, y1: y, x2: tl, y2: y + row_h }); }
-            if table_border[1] { cur.ops.push(Op::Line { x1: tr_, y1: y, x2: tr_, y2: y + row_h }); }
-            if ri == 0 && table_border[0] { cur.ops.push(Op::Line { x1: tl, y1: y, x2: tr_, y2: y }); }
-            if ri + 1 == nrows && table_border[2] { cur.ops.push(Op::Line { x1: tl, y1: y + row_h, x2: tr_, y2: y + row_h }); }
+            let (t, b) = (y + rb / 2.0, y + row_h + rb / 2.0);
+            if table_border[3] { cur.ops.push(Op::Line { x1: tl, y1: t, x2: tl, y2: b }); }
+            if table_border[1] { cur.ops.push(Op::Line { x1: tr_, y1: t, x2: tr_, y2: b }); }
+            if ri == 0 && table_border[0] { cur.ops.push(Op::Line { x1: tl, y1: t, x2: tr_, y2: t }); }
+            if ri + 1 == nrows && table_border[2] { cur.ops.push(Op::Line { x1: tl, y1: b, x2: tr_, y2: b }); }
             y += row_h;
+            if ri + 1 == nrows && rb > 0.0 {
+                y += outer;
+            }
             cur.bottom = cur.bottom.max(y);
             self.anc.pop();
             if own_atom {
@@ -667,4 +850,60 @@ impl<'a> Layouter<'a> {
         }
         y
     }
+}
+
+/// Column widths as WebKit's automatic table layout (wkhtmltopdf) computes them, in whole device pixels:
+/// every column starts at its minimum; explicit widths (at least the minimum) are taken; auto columns, one at a time,
+/// get the larger of their minimum and their max-content share of what is left; if that is too much, auto columns
+/// give back width from the last one in proportion to how far they are above their minimum; pixels still left are
+/// spread over all columns from the last.
+fn webkit_widths(fixed: &[Option<f32>], minw: &[f32], maxw: &[f32], w: f32, z: f32) -> Vec<f32> {
+    let px = |v: f32| (v * z).round() as i64;
+    let n = fixed.len();
+    let min: Vec<i64> = minw.iter().map(|&v| px(v)).collect();
+    let max: Vec<i64> = maxw.iter().map(|&v| px(v).max(px(0.0))).collect();
+    let mut out = vec![0i64; n];
+    let mut avail = px(w);
+    for c in 0..n {
+        if let Some(f) = fixed[c] {
+            out[c] = px(f).max(min[c]);
+            avail -= out[c];
+        }
+    }
+    let auto: Vec<usize> = (0..n).filter(|&c| fixed[c].is_none()).collect();
+    let mut total: i64 = auto.iter().map(|&c| max[c].max(min[c])).sum();
+    for &c in &auto {
+        let m = max[c].max(min[c]);
+        // measured against wkhtmltopdf: the share rounds to the nearest pixel
+        let share = if total > 0 { (avail.max(0) as f64 * m as f64 / total as f64).round() as i64 } else { 0 };
+        out[c] = share.max(min[c]);
+        avail -= out[c];
+        total -= m;
+    }
+    if avail < 0 {
+        let mut beyond: i64 = auto.iter().map(|&c| out[c] - min[c]).sum();
+        for &c in auto.iter().rev() {
+            if beyond <= 0 {
+                break;
+            }
+            let diff = out[c] - min[c];
+            let reduce = (avail as i128 * diff as i128 / beyond as i128) as i64; // negative, truncated toward zero
+            out[c] += reduce;
+            avail -= reduce;
+            beyond -= diff;
+            if avail >= 0 {
+                break;
+            }
+        }
+    }
+    if avail > 0 && n > 0 {
+        let mut left = n as i64;
+        for c in (0..n).rev() {
+            let add = avail / left;
+            out[c] += add;
+            avail -= add;
+            left -= 1;
+        }
+    }
+    out.into_iter().map(|v| v as f32 / z).collect()
 }

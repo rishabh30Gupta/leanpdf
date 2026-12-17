@@ -1,6 +1,7 @@
 //! Places finished atoms on pages (moving an atom that would cross a page edge to the next page) and writes
-//! each page to the PDF as soon as it is full. Text uses the built-in Helvetica fonts, so no font is embedded.
+//! each page to the PDF as soon as it is full. Fonts are written at the end (see font.rs).
 
+use crate::font::{Fonts, Snap};
 use crate::layout::{Atom, Op};
 use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Str};
 
@@ -12,6 +13,8 @@ pub struct Image {
 }
 
 pub struct Paginator {
+    pub fonts: Fonts,
+    pub snap: Snap,
     pdf: Pdf,
     next: i32,
     tree: Ref,
@@ -37,10 +40,13 @@ pub struct Paginator {
     max_pages: usize,
     /// set once the document needs more than `max_pages`; nothing more is drawn
     overflow: bool,
+    /// an atom has been placed
+    started: bool,
 }
 
 impl Paginator {
-    pub fn new(page_w: f32, page_h: f32, margin: f32, zoom: f32, images: Vec<Image>, compress: u8, max_pages: usize) -> Paginator {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(page_w: f32, page_h: f32, margin: f32, zoom: f32, images: Vec<Image>, compress: u8, max_pages: usize, fonts: Fonts, snap: Snap) -> Paginator {
         let mut pdf = Pdf::new();
         let mut next = 1;
         let mut alloc = || {
@@ -63,6 +69,8 @@ impl Paginator {
         }
         let scale = zoom * 0.75;
         Paginator {
+            fonts,
+            snap,
             pdf,
             next,
             tree,
@@ -86,6 +94,7 @@ impl Paginator {
             compress,
             max_pages,
             overflow: false,
+            started: false,
         }
     }
 
@@ -121,7 +130,18 @@ impl Paginator {
         Some(p)
     }
 
+    /// wkhtmltopdf starts the first page at the first content: space above it (the body margin) is dropped.
+    fn first_content(&mut self, top: f32) {
+        if !self.started {
+            self.started = true;
+            if self.snap.0.is_some() {
+                self.shift = -top;
+            }
+        }
+    }
+
     pub fn atom(&mut self, a: Atom) {
+        self.first_content(a.top);
         if let Some(p) = self.place(a.top, a.bottom, !a.fixed) {
             self.draw(&a.ops, p);
         }
@@ -129,6 +149,9 @@ impl Paginator {
 
     /// Rows that should stay together: one unit if they fit on a page, else row by row.
     pub fn group(&mut self, atoms: Vec<Atom>) {
+        if let Some(a) = atoms.first() {
+            self.first_content(a.top);
+        }
         if atoms.is_empty() {
             return;
         }
@@ -170,7 +193,7 @@ impl Paginator {
                 }
                 Op::Line { x1, y1, x2, y2 } => {
                     if !self.has_lines {
-                        self.lines.set_line_width(0.75 * s.max(0.4));
+                        self.lines.set_line_width(if self.snap.0.is_some() { self.snap.border() * s } else { 0.75 * s.max(0.4) });
                         self.has_lines = true;
                     }
                     self.lines.move_to(px(*x1), py(*y1));
@@ -240,8 +263,13 @@ impl Paginator {
         self.pdf.catalog(catalog).pages(self.tree);
         let count = self.pages.len() as i32;
         self.pdf.pages(self.tree).kids(self.pages.iter().copied()).count(count);
-        self.pdf.type1_font(self.font_regular).base_font(Name(b"Helvetica")).encoding_predefined(Name(b"WinAnsiEncoding"));
-        self.pdf.type1_font(self.font_bold).base_font(Name(b"Helvetica-Bold")).encoding_predefined(Name(b"WinAnsiEncoding"));
+        let next = &mut self.next;
+        let mut alloc = || {
+            let r = Ref::new(*next);
+            *next += 1;
+            r
+        };
+        self.fonts.write(&mut self.pdf, [self.font_regular, self.font_bold], &mut alloc);
         Some(self.pdf.finish())
     }
 }

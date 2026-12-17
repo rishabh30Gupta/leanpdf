@@ -24,6 +24,7 @@ leanpdf is meant to render HTML that may contain untrusted text, and it is desig
 | Columns and colspan | 1,000 | layout |
 | Style rules | 2,000 | `css::MAX_RULES` |
 | Lengths and font size | ±100,000 px and 1,000 px; NaN and infinity are ignored | css |
+| Font files | 64 MiB each; must parse as TrueType with glyf outlines, or rendering stops with an error | font.rs |
 
 - **Memory safety.** The crate contains no `unsafe` code. Dependencies are checked against the RustSec advisory
   database in CI on every push and weekly.

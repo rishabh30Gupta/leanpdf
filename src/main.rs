@@ -1,4 +1,5 @@
-//! leanpdf IN.html OUT.pdf [--zoom 0.4] [--compression 3] [--image SRC=FILE.png ...]
+//! leanpdf IN.html OUT.pdf [--zoom 0.4] [--compression 3] [--image SRC=FILE.png ...] [--font REGULAR.ttf BOLD.ttf]
+//!         [--pixel-snap]
 use std::time::Instant;
 
 fn main() {
@@ -21,12 +22,19 @@ fn main() {
                 opts.images.insert(src.to_string(), std::fs::read(file).expect("read image"));
                 i += 1;
             }
+            "--font" => {
+                opts.font = Some(std::fs::read(&args[i + 1]).expect("read regular font"));
+                opts.bold_font = Some(std::fs::read(&args[i + 2]).expect("read bold font"));
+                i += 2;
+            }
+            "--pixel-snap" => opts.pixel_snap = true,
             other => files.push(other.to_string()),
         }
         i += 1;
     }
     if files.len() != 2 {
-        eprintln!("usage: leanpdf IN.html OUT.pdf [--zoom 0.4] [--compression 3] [--image SRC=FILE.png]");
+        eprintln!("usage: leanpdf IN.html OUT.pdf [--zoom 0.4] [--compression 3] [--image SRC=FILE.png] \
+                   [--font REGULAR.ttf BOLD.ttf] [--pixel-snap]");
         std::process::exit(2);
     }
     let html = std::fs::read_to_string(&files[0]).expect("read html");

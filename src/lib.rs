@@ -10,6 +10,7 @@
 
 mod css;
 pub mod dom;
+mod font;
 mod layout;
 mod metrics;
 mod pdf;
@@ -29,6 +30,8 @@ pub enum Error {
     TooManyPages { limit: usize },
     /// An image is not a PNG this renderer can read, or is larger than `Options::max_image_pixels`.
     BadImage(String),
+    /// A font is not a TrueType (glyf) font this renderer can read, or only one of the pair was given.
+    BadFont,
 }
 
 impl fmt::Display for Error {
@@ -38,6 +41,7 @@ impl fmt::Display for Error {
             Error::InputTooLarge { bytes, limit } => write!(f, "HTML is {bytes} bytes, over the limit of {limit}"),
             Error::TooManyPages { limit } => write!(f, "document needs more than {limit} pages"),
             Error::BadImage(src) => write!(f, "image {src:?} is not a readable PNG within the size limit"),
+            Error::BadFont => write!(f, "fonts must be a pair of readable TrueType (glyf) fonts: regular and bold"),
         }
     }
 }
@@ -55,6 +59,13 @@ pub struct Options {
     pub images: HashMap<String, Vec<u8>>,
     /// zlib level for page content, 0-10 (1 is fast, 6 is the usual default)
     pub compression: u8,
+    /// TrueType regular and bold fonts to draw all text with (embedded as subsets; any script they cover).
+    /// Both or neither; without them text uses the built-in Helvetica (Windows-1252 characters only).
+    pub font: Option<Vec<u8>>,
+    pub bold_font: Option<Vec<u8>>,
+    /// Snap font sizes, line heights and borders to whole device pixels at `zoom`, as wkhtmltopdf (WebKit) does,
+    /// so pages break where wkhtmltopdf's do. Off: exact sizes, like Chromium.
+    pub pixel_snap: bool,
     /// Limits that keep a hostile or broken document from using unbounded time or memory.
     pub max_input_bytes: usize,
     pub max_pages: usize,
@@ -70,6 +81,9 @@ impl Default for Options {
             margin: 28.35,
             images: HashMap::new(),
             compression: 3,
+            font: None,
+            bold_font: None,
+            pixel_snap: false,
             max_input_bytes: 512 << 20,
             max_pages: 50_000,
             max_image_pixels: 25_000_000,
@@ -172,8 +186,22 @@ pub fn render(html: &str, opts: &Options) -> Result<Vec<u8>, Error> {
     }
     let lookup = |src: &str| lookup_table.get(src).copied();
 
-    let sink = pdf::Paginator::new(opts.page_width, opts.page_height, opts.margin, opts.zoom, images, opts.compression, opts.max_pages);
-    let width_px = (opts.page_width - 2.0 * opts.margin) / (opts.zoom * 0.75);
+    let fonts = match (&opts.font, &opts.bold_font) {
+        (None, None) => font::Fonts::Builtin,
+        (Some(r), Some(b)) => font::Fonts::TrueType {
+            regular: Box::new(font::TrueType::parse(r.clone()).ok_or(Error::BadFont)?),
+            bold: Box::new(font::TrueType::parse(b.clone()).ok_or(Error::BadFont)?),
+        },
+        _ => return Err(Error::BadFont),
+    };
+    let snap = font::Snap(opts.pixel_snap.then_some(opts.zoom));
+    let sink = pdf::Paginator::new(opts.page_width, opts.page_height, opts.margin, opts.zoom, images, opts.compression,
+                                   opts.max_pages, fonts, snap);
+    let mut width_px = (opts.page_width - 2.0 * opts.margin) / (opts.zoom * 0.75);
+    if opts.pixel_snap {
+        // the page is laid out in whole device pixels
+        width_px = (width_px * opts.zoom).floor() / opts.zoom;
+    }
     let mut layouter = layout::Layouter::new(sheet, sink, &lookup);
     let root_style = css::Style::root();
     layouter.flow(doc.root(), &root_style, 0.0, width_px, 0.0);
@@ -191,18 +219,30 @@ mod python {
     use pyo3::types::{PyBytes, PyString};
     use std::collections::HashMap;
 
-    /// html_to_pdf(html, zoom=0.4, images=None, compression=3) -> bytes; raises ValueError when the document or
-    /// options are out of bounds
+    /// html_to_pdf(html, zoom=0.4, images=None, compression=3, font=None, bold_font=None, pixel_snap=False) -> bytes;
+    /// raises ValueError when the document, fonts or options are out of bounds
     #[pyfunction]
-    #[pyo3(signature = (html, zoom=0.4, images=None, compression=3))]
+    #[pyo3(signature = (html, zoom=0.4, images=None, compression=3, font=None, bold_font=None, pixel_snap=false))]
+    #[allow(clippy::too_many_arguments)]
     fn html_to_pdf<'py>(
         py: Python<'py>,
         html: &Bound<'py, PyString>,
         zoom: f32,
         images: Option<HashMap<String, Vec<u8>>>,
         compression: u8,
+        font: Option<Vec<u8>>,
+        bold_font: Option<Vec<u8>>,
+        pixel_snap: bool,
     ) -> PyResult<Bound<'py, PyBytes>> {
-        let opts = super::Options { zoom, images: images.unwrap_or_default(), compression, ..Default::default() };
+        let opts = super::Options {
+            zoom,
+            images: images.unwrap_or_default(),
+            compression,
+            font,
+            bold_font,
+            pixel_snap,
+            ..Default::default()
+        };
         // borrows Python's UTF-8 copy of the string; no second copy of a large document
         let html: &str = html.to_str()?;
         let out = py.detach(|| super::render(html, &opts)).map_err(|e| PyValueError::new_err(e.to_string()))?;

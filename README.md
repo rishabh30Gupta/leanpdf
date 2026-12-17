@@ -33,6 +33,8 @@ pdf_bytes = leanpdf.html_to_pdf(
     zoom=0.4,                               # CSS px scale, like wkhtmltopdf --zoom
     images={"logo.png": open("logo.png", "rb").read()},   # optional; <img src> -> PNG bytes
     compression=3,                          # zlib level for page content, 0-10
+    font=None, bold_font=None,              # optional TrueType bytes (both or neither): any script they cover
+    pixel_snap=False,                       # True: lay out like wkhtmltopdf (see below)
 )
 ```
 
@@ -47,7 +49,31 @@ let pdf: Vec<u8> = leanpdf::render(&html, &leanpdf::Options::default())?;   // R
 
 ```bash
 leanpdf examples/invoice.html invoice.pdf --zoom 0.6 --image logo.png=path/to/logo.png
+leanpdf in.html out.pdf --zoom 0.4 --font DejaVuSans.ttf DejaVuSans-Bold.ttf --pixel-snap
 ```
+
+## Replacing wkhtmltopdf
+
+To produce the same pages wkhtmltopdf did, pass the font it drew with and turn on `pixel_snap`. On Debian and
+Ubuntu that font is DejaVu Sans (package `fonts-dejavu-core`), wkhtmltopdf's usual default sans-serif:
+
+```python
+regular = open("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "rb").read()
+bold = open("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "rb").read()
+pdf = leanpdf.html_to_pdf(html, zoom=0.4, font=regular, bold_font=bold, pixel_snap=True)   # same --zoom as before
+```
+
+`pixel_snap` follows the WebKit engine inside wkhtmltopdf:
+- It lays out in whole device pixels: font sizes, line heights, margins, padding and widths.
+- A 1-pixel collapsed table border takes 0 pixels on the top and left and 1 on the bottom and right.
+- Auto-sized columns get its widths.
+- The top margin at the start of the first page is dropped.
+
+Measured against wkhtmltopdf 0.12.6 on a set of table-heavy invoice templates, page counts matched in every case
+tested. Most text lands within 1–2 pt of where wkhtmltopdf put it.
+
+One known difference: in very long single tables, wkhtmltopdf makes an occasional row a few pixels taller, at
+irregular points that follow no rule in the HTML, so rows can drift slightly over many pages.
 
 ## What it supports
 
@@ -62,15 +88,21 @@ leanpdf examples/invoice.html invoice.pdf --zoom 0.6 --image logo.png=path/to/lo
   `:last-child` selectors. Properties:
   - `display` (block, inline, flex row, table parts, none)
   - `width` and `height` (px, %, em, pt, mm)
-  - `margin` (including negative and `auto` centering)
+  - `margin` (including negative and `auto` centering), with margin collapsing like a browser
+  - `float: left|right` and `overflow` start a new block formatting context (the float itself is laid out as a block)
   - `padding`
   - `border` and `border-*` (on or off, 1px)
   - `text-align`, `font-weight`, `font-size`
   - `page-break-inside: avoid`
-- **Tables:** automatic column widths like a browser (min- and max-content, explicit widths, `colspan`),
-  vertical centering and collapsed borders. Page breaks fall between rows, and a row is never split.
-- **Text:** Helvetica and Helvetica-Bold, the PDF built-in fonts, so nothing is embedded and files stay small.
-  Characters are limited to Windows-1252 (Latin-1 plus €, curly quotes and dashes). Anything else prints as `?`.
+- **Tables:** automatic column widths like a browser (min- and max-content, explicit widths, also on cells with a
+  `colspan`), vertical centering and collapsed borders. Page breaks fall between rows, and a row is never split.
+- **Text:**
+  - By default, Helvetica and Helvetica-Bold, the PDF built-in fonts, so nothing is embedded and files stay small.
+    These are limited to Windows-1252 characters (Latin-1 plus €, curly quotes and dashes); anything else prints as `?`.
+  - With `font` and `bold_font`, any TrueType (glyf) fonts. Only the glyphs used are embedded, with a ToUnicode map
+    so the text can be copied and searched. Any script the font covers works; there is no complex shaping
+    (Arabic joining, Indic reordering).
+  - Lines break at spaces and after a hyphen between letters or digits.
 - **Images:** PNG, passed in by the caller.
 
 ## What it does not do (yet)
@@ -79,7 +111,8 @@ leanpdf examples/invoice.html invoice.pdf --zoom 0.6 --image logo.png=path/to/lo
 - No `float` text wrapping (floats are laid out as blocks), no `position`, no grid, no background colours and no
   rounded corners.
 - No `rowspan`.
-- No non-Latin scripts. Embedding a Unicode font is the natural next step.
+- No complex text shaping, no right-to-left text, and no font fallback (a character the font lacks is drawn as
+  its missing-glyph box).
 
 If your documents use something not listed above, check the output.
 
@@ -90,13 +123,13 @@ If your documents use something not listed above, check the output.
 - **Layout:** works on one continuous strip. Each finished line or table row goes straight to the paginator.
 - **Pages:** each PDF page is compressed and written as soon as it is full, so the laid-out document is never held
   in memory.
-- **Fonts:** none are embedded.
+- **Fonts:** none embedded by default; with TrueType fonts, a subset of only the glyphs used.
 
 ## Security
 
 It never fetches URLs or reads files, has no JavaScript and contains no `unsafe` code. Hostile input gets an
 error or a bounded PDF, never a crash or a hang: input size, pages, image size, nesting depth, columns, style
-rules and lengths all have limits. See [SECURITY.md](SECURITY.md) for the threat model and the limits, and
+rules, lengths and font size all have limits. See [SECURITY.md](SECURITY.md) for the threat model and the limits, and
 `tests/hostile.rs` for the tests. Dependencies are audited against RustSec in CI.
 
 ## Build
@@ -118,6 +151,7 @@ PYO3_NO_PYTHON=1 cargo build --release --lib --features python   # Python module
 | `src/css.rs` | Style parsing, selector matching and the cascade |
 | `src/layout.rs` | Block, inline, flex and table layout |
 | `src/pdf.rs` | Page breaking and PDF writing |
+| `src/font.rs` | Built-in and TrueType fonts: metrics, encoding, subsetting, and the whole-pixel line metrics |
 | `src/metrics.rs` | Helvetica character widths, generated by `tools/gen_widths.py` from Liberation Sans (metric-compatible) |
 
 ## License

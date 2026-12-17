@@ -53,6 +53,8 @@ pub struct Style {
     pub bold: bool,
     pub size: f32,
     pub avoid_break: bool,
+    /// float or overflow other than visible: a new block formatting context, so child margins stay inside
+    pub bfc: bool,
 }
 
 impl Style {
@@ -68,6 +70,7 @@ impl Style {
             bold: false,
             size: 16.0,
             avoid_break: false,
+            bfc: false,
         }
     }
 
@@ -367,6 +370,8 @@ pub fn apply_decl(s: &mut Style, prop: &str, val: &str) {
             }
         }
         "page-break-inside" | "break-inside" => s.avoid_break = val.starts_with("avoid"),
+        "float" => s.bfc = matches!(val, "left" | "right"),
+        "overflow" | "overflow-y" => s.bfc = !matches!(val, "visible" | ""),
         _ => {}
     }
 }
