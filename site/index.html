@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>leanpdf: HTML to PDF without a browser</title>
+<meta name="description" content="leanpdf is a small Rust renderer, with a Python binding, that turns generated HTML into PDF. It lays out tables the way a browser does, writes pages as they fill, and never touches the network.">
+<meta property="og:title" content="leanpdf">
+<meta property="og:description" content="HTML to PDF without a browser, for reports, invoices, statements, letters and any document you generate. Rust, with a Python binding.">
+<meta name="theme-color" content="#f7f4ee">
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* warm paper ramp */
+  --bg: #f7f4ee;
+  --card: #fdfbf7;
+  --raised: #efe9df;
+  --line: rgba(31, 27, 22, 0.09);
+  --line-strong: rgba(31, 27, 22, 0.16);
+  --text: #1f1b16;
+  --text-2: #5e554a;
+  --muted: #776e62;
+  /* ledger ink: the one accent */
+  --ink: #0b3d2e;
+  --ink-2: #14573f;
+  --ink-soft: #e3ece6;
+  --bar: #cfc6b8;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 72px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 15px/22px var(--sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+a { color: var(--ink); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+a:hover { color: var(--ink-2); }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 4px; }
+code, pre, .mono { font-family: var(--mono); }
+.wrap { max-width: 1200px; margin: 0 auto; padding: 0 32px; }
+
+/* navigation */
+.nav {
+  position: sticky; top: 0; z-index: 10;
+  background: rgba(247, 244, 238, 0.92);
+  backdrop-filter: saturate(1.2) blur(8px);
+  border-bottom: 1px solid transparent;
+  transition: border-color 160ms var(--ease);
+}
+.nav.scrolled { border-bottom-color: var(--line); }
+.nav .wrap { height: 64px; display: flex; align-items: center; gap: 32px; }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 600; font-size: 17px; }
+.brand svg { display: block; }
+.nav-links { display: flex; gap: 24px; margin-left: 8px; }
+.nav-links a { color: var(--text-2); text-decoration: none; font-size: 14px; transition: color 140ms var(--ease); }
+.nav-links a:hover { color: var(--text); }
+.nav-end { margin-left: auto; display: flex; align-items: center; gap: 16px; }
+.nav-end .menu-btn { display: none; }
+
+/* buttons */
+.btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 44px; padding: 0 20px; border-radius: 8px;
+  font: 500 15px/1 var(--sans); text-decoration: none; cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color 140ms var(--ease), border-color 140ms var(--ease), transform 120ms var(--ease);
+}
+.btn:active { transform: scale(0.98); }
+.btn-primary { background: var(--ink); color: #fff; }
+.btn-primary:hover { background: var(--ink-2); color: #fff; }
+.btn-secondary { background: var(--card); color: var(--text); border-color: var(--line-strong); }
+.btn-secondary:hover { background: var(--raised); color: var(--text); }
+.btn-small { height: 34px; padding: 0 14px; font-size: 14px; }
+.btn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.5; }
+
+/* hero */
+.hero { padding: 72px 0 96px; }
+.hero .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 64px; align-items: center; }
+h1 {
+  margin: 0; font-weight: 500; font-size: 58px; line-height: 1.05; letter-spacing: -0.03em; max-width: 18ch;
+}
+.lede { margin: 24px 0 0; font-size: 19px; line-height: 29px; color: var(--text-2); max-width: 34rem; }
+.actions { display: flex; gap: 12px; margin-top: 32px; flex-wrap: wrap; }
+.facts { margin: 28px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 8px 20px; font: 400 13px/20px var(--mono); color: var(--muted); }
+
+/* the page: a real leanpdf render on a short stack of paper, with crop marks */
+.sheet-area { position: relative; display: flex; flex-direction: column; align-items: center; padding: 28px 28px 8px; }
+.stack { position: relative; width: min(440px, 100%); }
+.stack::before, .stack::after {
+  content: ""; position: absolute; inset: 0; background: #fbfaf7; border-radius: 2px;
+  box-shadow: 0 1px 2px rgba(31, 27, 22, 0.08);
+}
+.stack::before { transform: translate(14px, 14px) rotate(1.6deg); }
+.stack::after { transform: translate(7px, 7px) rotate(0.8deg); }
+.sheet {
+  position: relative; z-index: 1; display: block; width: 100%; height: auto; aspect-ratio: 595 / 842;
+  background: #fff; border-radius: 2px;
+  box-shadow: 0 1px 2px rgba(31, 27, 22, 0.08), 0 12px 32px rgba(31, 27, 22, 0.10);
+}
+.crop { position: absolute; width: 20px; height: 20px; z-index: 2; pointer-events: none; }
+.crop::before, .crop::after { content: ""; position: absolute; background: var(--muted); opacity: 0.7; }
+.crop::before { width: 14px; height: 1px; }
+.crop::after { width: 1px; height: 14px; }
+.crop.tl { left: -24px; top: -24px; } .crop.tl::before { right: 4px; bottom: 0; } .crop.tl::after { right: 0; bottom: 4px; }
+.crop.tr { right: -24px; top: -24px; } .crop.tr::before { left: 4px; bottom: 0; } .crop.tr::after { left: 0; bottom: 4px; }
+.crop.bl { left: -24px; bottom: -24px; } .crop.bl::before { right: 4px; top: 0; } .crop.bl::after { right: 0; top: 4px; }
+.crop.br { right: -24px; bottom: -24px; } .crop.br::before { left: 4px; top: 0; } .crop.br::after { left: 0; top: 4px; }
+.sheet-caption {
+  margin: 28px 0 0; text-align: center; font: 400 12px/16px var(--mono); color: var(--muted);
+}
+.sheet-caption a { color: var(--text-2); }
+
+/* sections */
+section { padding: 88px 0; border-top: 1px solid var(--line); }
+.section-head { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px; margin-bottom: 40px; align-items: start; }
+.section-head p { padding-top: 6px; }
+h2 { margin: 0; font-weight: 500; font-size: 34px; line-height: 1.15; letter-spacing: -0.02em; }
+.section-head p { margin: 0; color: var(--text-2); font-size: 16px; line-height: 25px; max-width: 40rem; }
+h3 { margin: 0 0 8px; font-weight: 600; font-size: 15px; line-height: 22px; }
+p { margin: 0 0 12px; }
+
+/* benchmarks */
+.bench { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px; position: relative; }
+.bench-top { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; margin-bottom: 24px; }
+.seg { display: inline-flex; padding: 4px; gap: 2px; background: var(--raised); border-radius: 10px; }
+.seg button {
+  height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: var(--text-2);
+  font: 500 13px/1 var(--sans); cursor: pointer; transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+.seg button:hover { color: var(--text); }
+.seg button[aria-selected="true"] { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgba(31, 27, 22, 0.08); }
+.bench-doc { font: 400 13px/20px var(--mono); color: var(--muted); }
+.charts { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+.chart h3 { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 16px; }
+.chart h3 span { font: 400 12px/16px var(--mono); color: var(--muted); }
+.rows { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.row { display: grid; grid-template-columns: 104px minmax(0, 1fr) 84px; align-items: center; gap: 12px; height: 28px; position: relative; }
+.row .name { font-size: 14px; color: var(--text-2); white-space: nowrap; }
+.row.lead .name { color: var(--text); font-weight: 500; }
+.track { height: 100%; display: flex; align-items: center; }
+.fill { height: 12px; min-width: 3px; border-radius: 0 4px 4px 0; background: var(--bar); transition: width 400ms var(--ease); }
+.row.lead .fill { background: var(--ink); }
+.row .val { font: 400 13px/16px var(--mono); font-variant-numeric: tabular-nums; text-align: right; color: var(--text-2); }
+.row.lead .val { color: var(--ink); font-weight: 500; }
+.row:hover .fill, .row:focus-visible .fill { filter: brightness(0.92); }
+.tip {
+  position: absolute; z-index: 5; pointer-events: none; opacity: 0; transform: translateY(4px);
+  background: var(--text); color: #fff; font: 400 12px/16px var(--mono); padding: 6px 10px; border-radius: 6px; white-space: nowrap;
+  transition: opacity 160ms var(--ease), transform 160ms var(--ease);
+}
+.tip.on { opacity: 1; transform: none; }
+.doc-note { margin: 16px 0 0; font-size: 13px; color: var(--muted); }
+.bench-note { margin: 24px 0 0; color: var(--muted); font-size: 13px; line-height: 20px; }
+details.table-view { margin-top: 16px; }
+details.table-view summary { cursor: pointer; color: var(--text-2); font-size: 14px; }
+.data { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+.data th, .data td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.data th { font-weight: 500; color: var(--text-2); font-size: 13px; }
+.data td.num, .data th.num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 13px; }
+.data tr.lead td { color: var(--ink); font-weight: 500; }
+
+/* usage */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 0; }
+.tabs button {
+  height: 40px; padding: 0 16px; border: 0; background: none; cursor: pointer; color: var(--text-2);
+  font: 500 14px/1 var(--sans); border-bottom: 2px solid transparent; margin-bottom: -1px;
+  transition: color 140ms var(--ease), border-color 140ms var(--ease);
+}
+.tabs button:hover { color: var(--text); }
+.tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--ink); }
+.usage { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 48px; align-items: start; }
+.panel[hidden] { display: none; }
+.code {
+  position: relative; background: #1d1a16; color: #ece6dc; border-radius: 12px; margin: 16px 0 0;
+}
+.code pre { margin: 0; padding: 20px 24px; overflow-x: auto; font-size: 13px; line-height: 21px; }
+.code .c { color: #9d9484; }
+.code .s { color: #b9d8c6; }
+.code .k { color: #e9c98a; }
+.copy {
+  position: absolute; top: 10px; right: 10px; height: 28px; padding: 0 10px; border-radius: 6px; cursor: pointer;
+  background: rgba(255, 255, 255, 0.06); color: #cfc7ba; border: 1px solid rgba(255, 255, 255, 0.10);
+  font: 500 12px/1 var(--sans); opacity: 0; transition: opacity 140ms var(--ease), background-color 140ms var(--ease);
+}
+.code:hover .copy, .copy:focus-visible { opacity: 1; }
+.copy:hover { background: rgba(255, 255, 255, 0.12); }
+.aside h3 { margin-top: 24px; }
+.aside h3:first-child { margin-top: 0; }
+.aside p { color: var(--text-2); }
+.aside p code { font-size: 13px; background: var(--raised); padding: 1px 5px; border-radius: 4px; }
+
+/* support grid */
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px 24px; }
+.card ul { margin: 0; padding: 0 0 0 18px; color: var(--text-2); }
+.card li { margin: 4px 0; }
+.card li::marker { color: var(--muted); }
+.card code, .not code, td code { font-size: 13px; }
+.not { margin-top: 40px; }
+.not ul { margin: 12px 0 0; padding: 0 0 0 18px; color: var(--text-2); columns: 3; column-gap: 48px; }
+.not li { margin: 0 0 6px; break-inside: avoid; }
+
+/* pipeline */
+.steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.steps li { padding: 20px 20px 4px 0; border-top: 2px solid var(--line-strong); position: relative; }
+.steps li::before {
+  counter-increment: step; content: "0" counter(step);
+  display: block; font: 500 12px/16px var(--mono); color: var(--ink); margin-bottom: 12px;
+}
+.steps p { color: var(--text-2); font-size: 14px; line-height: 21px; }
+.steps code { font-size: 12px; color: var(--muted); }
+
+/* security */
+.sec { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 48px; }
+.sec div { padding: 16px 0; border-top: 1px solid var(--line); }
+.sec p { color: var(--text-2); margin: 0; }
+
+/* reference */
+.ref h3 { margin: 40px 0 4px; font-size: 18px; font-weight: 500; }
+.ref h3:first-of-type { margin-top: 0; }
+.ref > p { color: var(--text-2); }
+.ref .data td:first-child { white-space: nowrap; font-family: var(--mono); font-size: 13px; color: var(--text); }
+.ref .data td:nth-child(2) { font-family: var(--mono); font-size: 13px; color: var(--muted); white-space: nowrap; }
+.ref .data td { color: var(--text-2); }
+.table-scroll { overflow-x: auto; }
+
+footer { border-top: 1px solid var(--line); padding: 40px 0 56px; color: var(--muted); font-size: 14px; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 32px; align-items: center; }
+footer a { color: var(--text-2); }
+footer .brand { font-size: 15px; margin-right: auto; }
+
+/* one entrance */
+@media (prefers-reduced-motion: no-preference) {
+  .rise { animation: rise 480ms var(--ease) both; }
+  .rise.d1 { animation-delay: 60ms; } .rise.d2 { animation-delay: 120ms; } .rise.d3 { animation-delay: 180ms; }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+}
+
+@media (max-width: 960px) {
+  .hero { padding: 48px 0 72px; }
+  .hero .wrap, .section-head, .usage, .charts { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .not ul { columns: 2; }
+  .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
+  h1 { font-size: 44px; }
+}
+@media (max-width: 720px) {
+  .seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .wrap { padding: 0 20px; }
+  .nav-links { display: none; position: absolute; top: 64px; left: 0; right: 0; flex-direction: column; gap: 0; margin: 0; padding: 8px 20px 16px; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .nav-links.open { display: flex; }
+  .nav-links a { padding: 10px 0; font-size: 15px; }
+  .nav-end .menu-btn { display: inline-flex; }
+  .nav-end .btn-gh { display: none; }
+  h1 { font-size: 38px; }
+  .lede { font-size: 17px; line-height: 26px; }
+  section { padding: 64px 0; }
+  h2 { font-size: 28px; }
+  .grid, .sec { grid-template-columns: minmax(0, 1fr); }
+  .not ul { columns: 1; }
+  .row { grid-template-columns: 92px minmax(0, 1fr) 72px; gap: 8px; }
+  .bench { padding: 20px 16px; }
+  .bench > .crop { display: none; }
+  .sheet-area { padding: 24px 24px 32px; }
+}
+</style>
+</head>
+<body>
+
+<header class="nav" id="nav">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="leanpdf home">
+      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M5 2.5h8.5L18 7v12.5H5z" fill="#fdfbf7" stroke="#0b3d2e" stroke-width="1.5" stroke-linejoin="round"/><path d="M13.5 2.5V7H18" fill="none" stroke="#0b3d2e" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 11h7M8 14h7M8 17h4" stroke="#0b3d2e" stroke-width="1.5" stroke-linecap="round"/></svg>
+      leanpdf
+    </a>
+    <nav class="nav-links" id="links" aria-label="Sections">
+      <a href="#usage">Usage</a>
+      <a href="#benchmarks">Benchmarks</a>
+      <a href="#support">What it supports</a>
+      <a href="#security">Security</a>
+      <a href="#reference">Reference</a>
+    </nav>
+    <div class="nav-end">
+      <a class="btn btn-secondary btn-small btn-gh" href="https://github.com/rishabh30Gupta/leanpdf">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65S8.93 17.38 9 18v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
+        Source
+      </a>
+      <button class="btn btn-secondary btn-small menu-btn" id="menu" aria-expanded="false" aria-controls="links">Menu</button>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+  <div class="hero">
+    <div class="wrap">
+      <div>
+        <h1 class="rise">HTML to PDF<br>without a browser</h1>
+        <p class="lede rise d1">leanpdf is a small Rust renderer with a Python binding for the documents you generate: reports, statements, invoices, letters, tickets. It lays out HTML and CSS the way a browser does, writes each page as soon as it fills, and never touches the network.</p>
+        <div class="actions rise d2">
+          <a class="btn btn-primary" href="#usage">Get started</a>
+          <a class="btn btn-secondary" href="#benchmarks">See the benchmarks</a>
+        </div>
+        <ul class="facts rise d3">
+          <li>MIT or Apache-2.0</li>
+          <li>Rust 1.88+</li>
+          <li>Python 3.10+</li>
+          <li>No unsafe code</li>
+        </ul>
+      </div>
+      <figure class="sheet-area rise d2" style="margin: 0;">
+        <div class="stack">
+          <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+          <img class="sheet" src="assets/report.png" width="920" height="1301" fetchpriority="high"
+               alt="The first page of a quarterly service report rendered by leanpdf: a navy title, a row of four figures with coloured left borders, a summary paragraph with a green change, a numbered list of highlights, a bulleted list of incidents and a shaded method note">
+        </div>
+        <figcaption class="sheet-caption">examples/report.html → <a href="assets/report.pdf">report.pdf</a> · 2 pages · 5 KB · 2 ms</figcaption>
+      </figure>
+    </div>
+  </div>
+
+  <section id="usage">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Usage</h2>
+        <p>Pass the rendered HTML as a string and get PDF bytes back. Images are passed in as bytes too: leanpdf never fetches a URL or reads a file on its own.</p>
+      </div>
+      <div class="usage">
+        <div>
+          <div class="tabs" role="tablist" aria-label="Language">
+            <button role="tab" id="t-py" aria-controls="p-py" aria-selected="true">Python</button>
+            <button role="tab" id="t-rs" aria-controls="p-rs" aria-selected="false" tabindex="-1">Rust</button>
+            <button role="tab" id="t-cli" aria-controls="p-cli" aria-selected="false" tabindex="-1">Command line</button>
+          </div>
+          <div class="panel" role="tabpanel" id="p-py" aria-labelledby="t-py">
+<div class="code"><button class="copy">Copy</button><pre><code><span class="k">import</span> leanpdf
+
+html = open(<span class="s">"report.html"</span>).read()
+logo = open(<span class="s">"logo.png"</span>, <span class="s">"rb"</span>).read()
+
+pdf = leanpdf.html_to_pdf(
+    html,
+    images={<span class="s">"logo.png"</span>: logo},    <span class="c"># &lt;img src&gt; -&gt; PNG or JPEG bytes</span>
+    page_size=<span class="s">"Letter"</span>,           <span class="c"># A3, A4, A5, Letter, Legal, Tabloid</span>
+    margin_mm=<span class="k">12</span>,
+)
+open(<span class="s">"report.pdf"</span>, <span class="s">"wb"</span>).write(pdf)</code></pre></div>
+<div class="code"><button class="copy">Copy</button><pre><code><span class="c"># build and install the wheel (abi3: one wheel for Python 3.10 and later)</span>
+git clone https://github.com/rishabh30Gupta/leanpdf
+cd leanpdf
+pip install maturin
+maturin build --release
+pip install target/wheels/leanpdf-*.whl</code></pre></div>
+          </div>
+          <div class="panel" role="tabpanel" id="p-rs" aria-labelledby="t-rs" hidden>
+<div class="code"><button class="copy">Copy</button><pre><code><span class="c">// Cargo.toml: leanpdf = { git = "https://github.com/rishabh30Gupta/leanpdf" }</span>
+<span class="k">use</span> leanpdf::{render, Options};
+
+<span class="k">let</span> html = std::fs::read_to_string(<span class="s">"report.html"</span>)?;
+<span class="k">let mut</span> opts = Options::default();
+opts.images.insert(<span class="s">"logo.png"</span>.into(), std::fs::read(<span class="s">"logo.png"</span>)?);
+(opts.page_width, opts.page_height) = leanpdf::page_size(<span class="s">"Letter"</span>).unwrap();
+
+<span class="k">let</span> pdf: Vec&lt;u8&gt; = render(&amp;html, &amp;opts)?;   <span class="c">// Result&lt;Vec&lt;u8&gt;, leanpdf::Error&gt;</span>
+std::fs::write(<span class="s">"report.pdf"</span>, pdf)?;</code></pre></div>
+          </div>
+          <div class="panel" role="tabpanel" id="p-cli" aria-labelledby="t-cli" hidden>
+<div class="code"><button class="copy">Copy</button><pre><code>cargo install --git https://github.com/rishabh30Gupta/leanpdf
+
+leanpdf report.html report.pdf
+leanpdf invoice.html invoice.pdf --image logo.png=assets/logo.png
+leanpdf table.html table.pdf --page-size Letter --landscape --margin-mm 15
+leanpdf --help</code></pre></div>
+          </div>
+        </div>
+        <div class="aside">
+          <h3>Coming from wkhtmltopdf</h3>
+          <p>Keep the same zoom, pass the font wkhtmltopdf drew with and turn on <code>pixel_snap</code>. leanpdf then lays out in whole device pixels, splits collapsed borders and sizes table columns the way WebKit does, so pages break where they did before.</p>
+<div class="code"><button class="copy">Copy</button><pre><code>regular = open(<span class="s">"DejaVuSans.ttf"</span>, <span class="s">"rb"</span>).read()
+bold = open(<span class="s">"DejaVuSans-Bold.ttf"</span>, <span class="s">"rb"</span>).read()
+pdf = leanpdf.html_to_pdf(html, zoom=<span class="k">0.4</span>,
+    font=regular, bold_font=bold, pixel_snap=<span class="k">True</span>)</code></pre></div>
+          <h3>Threads</h3>
+          <p>The Python binding releases the GIL while it renders, so a thread pool renders documents in parallel.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="benchmarks">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Benchmarks</h2>
+        <p>Synthetic documents from the reproducible benchmark in the repository, the median of three runs. Each engine ran in its own container limited to 2 CPUs; peak memory is the whole container, Python and the generated HTML included. Only measured results are shown.</p>
+      </div>
+      <div class="bench" id="bench">
+        <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+        <div class="bench-top">
+          <div class="seg" role="tablist" aria-label="Document">
+            <button role="tab" data-doc="0" aria-selected="true">Report</button>
+            <button role="tab" data-doc="1" aria-selected="false" tabindex="-1">10,000 rows</button>
+            <button role="tab" data-doc="2" aria-selected="false" tabindex="-1">8,000 items</button>
+            <button role="tab" data-doc="3" aria-selected="false" tabindex="-1">50,000 rows</button>
+          </div>
+          <span class="bench-doc" id="bench-doc"></span>
+        </div>
+        <div class="charts">
+          <div class="chart">
+            <h3>Time to render <span>seconds, lower is better</span></h3>
+            <ul class="rows" id="rows-time"></ul>
+          </div>
+          <div class="chart">
+            <h3>Peak memory <span>MB, lower is better</span></h3>
+            <ul class="rows" id="rows-mem"></ul>
+          </div>
+        </div>
+        <p class="doc-note" id="doc-note" hidden></p>
+        <div class="tip" id="tip" role="status" aria-live="polite"></div>
+        <details class="table-view">
+          <summary>All results as a table</summary>
+          <div class="table-scroll">
+            <table class="data">
+              <thead><tr><th>Document</th><th>Engine</th><th class="num">Time</th><th class="num">Peak memory</th></tr></thead>
+              <tbody id="bench-table"></tbody>
+            </table>
+          </div>
+        </details>
+        <p class="bench-note">leanpdf and Chromium produce the same page count on every document Chromium could print. Versions, method and the script to run it yourself are in <a href="https://github.com/rishabh30Gupta/leanpdf/tree/main/bench">bench/</a>.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="support">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>What it supports</h2>
+        <p>The HTML and CSS that generated documents use, laid out the way a browser would. It is not a browser engine: there is no JavaScript, and anything not listed here is ignored.</p>
+      </div>
+      <div class="grid">
+        <div class="card">
+          <h3>Tables</h3>
+          <ul>
+            <li>Automatic column widths, like a browser</li>
+            <li><code>colspan</code> and <code>rowspan</code></li>
+            <li>Collapsed borders, any width and colour</li>
+            <li><code>&lt;thead&gt;</code> repeated on every page</li>
+            <li>Rows never split; a row taller than a page breaks between lines</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Boxes and layout</h3>
+          <ul>
+            <li>Block, inline and a flex row</li>
+            <li>Width, height, margin with collapsing, padding</li>
+            <li>Borders and backgrounds that continue across pages</li>
+            <li><code>bgcolor</code>, <code>valign</code>, <code>cellpadding</code> and other HTML attributes</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Text</h3>
+          <ul>
+            <li>Colour, size, weight, line height</li>
+            <li>Alignment, underline, <code>text-transform</code>, <code>nowrap</code></li>
+            <li>Helvetica built in, or any TrueType pair embedded as a subset</li>
+            <li>Copyable, searchable text in the PDF</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Lists and links</h3>
+          <ul>
+            <li>Bullets, numbers, letters and roman numerals</li>
+            <li>Clickable <code>http</code>, <code>https</code> and <code>mailto</code> links</li>
+            <li>The document <code>&lt;title&gt;</code> as the PDF title</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Pages</h3>
+          <ul>
+            <li>A3, A4, A5, Letter, Legal, Tabloid</li>
+            <li>Portrait or landscape, any margin</li>
+            <li><code>page-break-before</code>, <code>-after</code> and <code>-inside: avoid</code></li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Images</h3>
+          <ul>
+            <li>PNG, with transparency composited on white</li>
+            <li>JPEG, passed through to the PDF unchanged</li>
+            <li>Sized by attribute, CSS or the image itself</li>
+          </ul>
+        </div>
+      </div>
+      <div class="not">
+        <h3>Coming next</h3>
+        <ul>
+          <li>Page headers, footers and page numbers</li>
+          <li>Float text wrapping, <code>position</code> and grid</li>
+          <li>Italic, rounded corners, dashed borders</li>
+          <li>Background images and SVG</li>
+          <li>Right-to-left text and complex shaping</li>
+          <li>Wheels on PyPI for Linux, macOS and Windows</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="how">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>How it works</h2>
+        <p>Memory holds the parsed HTML plus the row being laid out. Each finished page is compressed and written straight away, so a thousand-page table costs about the same memory as a ten-page one.</p>
+      </div>
+      <ol class="steps">
+        <li><h3>Parse</h3><p>A forgiving parser turns the HTML into one array of nodes that point into the input, so text is never copied.</p><code>dom.rs</code></li>
+        <li><h3>Style</h3><p>Rules from inline styles and <code>&lt;style&gt;</code> blocks are matched and cascaded by specificity.</p><code>css.rs</code></li>
+        <li><h3>Lay out</h3><p>Blocks, lines and table rows are placed on one continuous strip, in CSS pixels.</p><code>layout.rs</code></li>
+        <li><h3>Paginate</h3><p>Each finished row or line goes onto a page, moving down whole when it would cross the edge.</p><code>pdf.rs</code></li>
+        <li><h3>Write</h3><p>Full pages are compressed and written at once; fonts are subset at the end.</p><code>font.rs</code></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="security">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>Security</h2>
+        <p>Made to render HTML that may contain untrusted text. Hostile or broken input gets an error or a bounded PDF, never a crash, a hang or memory without limit.</p>
+      </div>
+      <div class="sec">
+        <div><h3>No network or file access</h3><p>Nothing is fetched and no file is read, which rules out the server-side request forgery class of bugs that wkhtmltopdf has.</p></div>
+        <div><h3>No unsafe code</h3><p>The renderer is safe Rust throughout. Only the optional Python binding uses the unsafe code that its macros generate.</p></div>
+        <div><h3>Limits on everything</h3><p>Input size, pages, image size, nesting depth, columns, rowspan, style rules, lengths and font size are all capped.</p></div>
+        <div><h3>Safe links</h3><p>Only <code>http</code>, <code>https</code> and <code>mailto</code> links become clickable, so a document cannot make a viewer run script or open a local file.</p></div>
+        <div><h3>Checked on every change</h3><p>Tests on Linux, macOS and Windows; dependency advisories daily with cargo-audit, cargo-deny and OSV-Scanner; secret and workflow scans; a weekly fuzzing run.</p></div>
+        <div><h3>Reporting a problem</h3><p>Use the private vulnerability report on the repository's Security tab. The threat model and every limit are in <a href="https://github.com/rishabh30Gupta/leanpdf/blob/main/SECURITY.md">SECURITY.md</a>.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="reference">
+    <div class="wrap ref">
+      <div class="section-head">
+        <h2>Reference</h2>
+        <p>Every option, in each of the three interfaces. Lengths in HTML are CSS pixels; page sizes and margins are in points in Rust and millimetres in Python and on the command line.</p>
+      </div>
+
+      <h3>Python: <code>leanpdf.html_to_pdf</code></h3>
+      <p>Returns the PDF as <code>bytes</code>. Raises <code>ValueError</code> when the document, an image, a font or an option is out of bounds.</p>
+      <div class="table-scroll"><table class="data">
+        <thead><tr><th>Argument</th><th>Default</th><th>What it does</th></tr></thead>
+        <tbody>
+          <tr><td>html</td><td>required</td><td>The document, as a string</td></tr>
+          <tr><td>zoom</td><td>1.0</td><td>Scale from CSS pixels; 1 prints like a browser at 100%</td></tr>
+          <tr><td>images</td><td>None</td><td>A dict from <code>&lt;img src&gt;</code> to PNG or JPEG bytes. Any other image is left blank</td></tr>
+          <tr><td>compression</td><td>3</td><td>zlib level for page content, 0 to 10</td></tr>
+          <tr><td>font, bold_font</td><td>None</td><td>TrueType bytes, both or neither. Without them text uses the built-in Helvetica</td></tr>
+          <tr><td>pixel_snap</td><td>False</td><td>Lay out in whole device pixels, like wkhtmltopdf</td></tr>
+          <tr><td>page_size</td><td>"A4"</td><td>A3, A4, A5, Letter, Legal or Tabloid</td></tr>
+          <tr><td>landscape</td><td>False</td><td>Turn the page sideways</td></tr>
+          <tr><td>margin_mm</td><td>10</td><td>Page margin on every side, in millimetres</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Command line</h3>
+      <p><code>leanpdf IN.html OUT.pdf [options]</code>. Exits with 1 when the document cannot be rendered and 2 for a usage error.</p>
+      <div class="table-scroll"><table class="data">
+        <thead><tr><th>Option</th><th>Default</th><th>What it does</th></tr></thead>
+        <tbody>
+          <tr><td>--zoom N</td><td>1</td><td>Scale from CSS pixels; 1 prints like a browser at 100%</td></tr>
+          <tr><td>--page-size NAME</td><td>A4</td><td>A3, A4, A5, Letter, Legal or Tabloid</td></tr>
+          <tr><td>--landscape</td><td>off</td><td>Turn the page sideways</td></tr>
+          <tr><td>--margin-mm N</td><td>10</td><td>Page margin on every side</td></tr>
+          <tr><td>--compression N</td><td>3</td><td>zlib level for page content, 0 to 10</td></tr>
+          <tr><td>--image SRC=FILE</td><td>none</td><td>Image bytes for <code>&lt;img src=SRC&gt;</code>; repeat for more</td></tr>
+          <tr><td>--font REGULAR BOLD</td><td>none</td><td>TrueType fonts to draw all text with</td></tr>
+          <tr><td>--pixel-snap</td><td>off</td><td>Lay out like wkhtmltopdf</td></tr>
+        </tbody>
+      </table></div>
+
+      <h3>Rust: <code>leanpdf::Options</code></h3>
+      <p><code>render(&amp;html, &amp;opts)</code> returns <code>Result&lt;Vec&lt;u8&gt;, Error&gt;</code>. The fields not listed in Python above are the limits.</p>
+      <div class="table-scroll"><table class="data">
+        <thead><tr><th>Field</th><th>Default</th><th>What it does</th></tr></thead>
+        <tbody>
+          <tr><td>page_width, page_height</td><td>595.28, 841.89</td><td>Page size in points; <code>leanpdf::page_size("Letter")</code> gives the named sizes</td></tr>
+          <tr><td>margin</td><td>28.35</td><td>Page margin in points (10 mm)</td></tr>
+          <tr><td>max_input_bytes</td><td>512 MiB</td><td>Larger HTML is refused with <code>Error::InputTooLarge</code></td></tr>
+          <tr><td>max_pages</td><td>50,000</td><td>A longer document stops with <code>Error::TooManyPages</code></td></tr>
+          <tr><td>max_image_pixels</td><td>25,000,000</td><td>A larger image is refused with <code>Error::BadImage</code></td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="brand" href="#top">
+      <svg width="18" height="18" viewBox="0 0 22 22" aria-hidden="true"><path d="M5 2.5h8.5L18 7v12.5H5z" fill="#fdfbf7" stroke="#0b3d2e" stroke-width="1.5" stroke-linejoin="round"/><path d="M13.5 2.5V7H18" fill="none" stroke="#0b3d2e" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 11h7M8 14h7M8 17h4" stroke="#0b3d2e" stroke-width="1.5" stroke-linecap="round"/></svg>
+      leanpdf
+    </a>
+    <span>MIT or Apache-2.0</span>
+    <a href="https://github.com/rishabh30Gupta/leanpdf">Source</a>
+    <a href="https://github.com/rishabh30Gupta/leanpdf/blob/main/SECURITY.md">Security policy</a>
+  </div>
+</footer>
+
+<script>
+(() => {
+  // navigation: hairline once scrolled, menu on small screens
+  const nav = document.getElementById("nav");
+  const onScroll = () => nav.classList.toggle("scrolled", window.scrollY > 8);
+  addEventListener("scroll", onScroll, { passive: true }); onScroll();
+  const menu = document.getElementById("menu"), links = document.getElementById("links");
+  menu.addEventListener("click", () => {
+    const open = links.classList.toggle("open");
+    menu.setAttribute("aria-expanded", String(open));
+  });
+  links.addEventListener("click", e => { if (e.target.tagName === "A") { links.classList.remove("open"); menu.setAttribute("aria-expanded", "false"); } });
+
+  // tabs with arrow keys
+  function tabs(list, onSelect) {
+    const btns = [...list.querySelectorAll('[role="tab"]')];
+    const select = b => {
+      btns.forEach(x => { const on = x === b; x.setAttribute("aria-selected", String(on)); x.tabIndex = on ? 0 : -1; });
+      onSelect(b);
+    };
+    btns.forEach((b, i) => {
+      b.addEventListener("click", () => select(b));
+      b.addEventListener("keydown", e => {
+        const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+        if (!d) return;
+        const n = btns[(i + d + btns.length) % btns.length]; n.focus(); select(n);
+      });
+    });
+  }
+  tabs(document.querySelector(".tabs"), b => {
+    document.querySelectorAll(".usage .panel").forEach(p => { p.hidden = p.id !== b.getAttribute("aria-controls"); });
+  });
+
+  // copy buttons
+  document.querySelectorAll(".copy").forEach(btn => btn.addEventListener("click", async () => {
+    const text = btn.parentElement.querySelector("code").innerText;
+    try { await navigator.clipboard.writeText(text); btn.textContent = "Copied"; }
+    catch { btn.textContent = "Select and copy"; }
+    setTimeout(() => (btn.textContent = "Copy"), 1600);
+  }));
+
+  // benchmarks: medians of three runs, from bench/results.jsonl; only measured results
+  const DOCS = [
+    { name: "Report, 2,000 sections", pages: "637 pages", rows: [
+      ["leanpdf", 0.31, 24], ["Chromium", 4.56, 743], ["PlutoPrint", 4.71, 181], ["wkhtmltopdf", 8.29, 191], ["WeasyPrint", 84.9, 1425] ] },
+    { name: "10,000-row table", pages: "about 200 pages", rows: [
+      ["leanpdf", 0.37, 27], ["PlutoPrint", 2.49, 203], ["Chromium", 4.82, 1633], ["wkhtmltopdf", 10.16, 162], ["WeasyPrint", 94.86, 1412] ] },
+    { name: "8,000 boxed items", pages: "1,144 pages", rows: [
+      ["leanpdf", 0.44, 33], ["PlutoPrint", 6.52, 340], ["Chromium", 7.04, 1205], ["wkhtmltopdf", 13.31, 329] ] },
+    { name: "50,000-row table", pages: "about 1,000 pages", note: "Chromium failed to print this document in all three runs.", rows: [
+      ["leanpdf", 0.68, 83], ["PlutoPrint", 25.3, 973], ["wkhtmltopdf", 154.36, 718] ] },
+  ];
+  const fmtS = v => (v < 10 ? v.toFixed(2) : v.toFixed(1)) + " s";
+  const fmtMB = v => v.toLocaleString("en-US") + " MB";
+  const tip = document.getElementById("tip"), bench = document.getElementById("bench");
+  function rows(el, doc, col, fmt) {
+    const max = Math.max(...doc.rows.map(r => r[col]));
+    const sorted = [...doc.rows].sort((a, b) => a[col] - b[col]);
+    el.innerHTML = "";
+    for (const r of sorted) {
+      const v = r[col], li = document.createElement("li");
+      li.className = "row" + (r[0] === "leanpdf" ? " lead" : "");
+      const label = fmt(v);
+      li.innerHTML = `<span class="name">${r[0]}</span><span class="track"><span class="fill" style="width:${Math.max(0.6, (v / max) * 100)}%"></span></span><span class="val">${label}</span>`;
+      {
+        li.tabIndex = 0;
+        const lead = doc.rows[0][col];
+        const msg = r[0] === "leanpdf" ? `leanpdf: ${label}` : `${r[0]}: ${label}, ${(v / lead).toFixed(v / lead < 10 ? 1 : 0)}× leanpdf`;
+        li.setAttribute("aria-label", msg);
+        const show = () => {
+          tip.textContent = msg;
+          const b = bench.getBoundingClientRect(), f = li.querySelector(".fill").getBoundingClientRect();
+          tip.style.left = Math.min(f.right - b.left + 8, b.width - tip.offsetWidth - 8) + "px";
+          tip.style.top = (f.top - b.top - 30) + "px";
+          tip.classList.add("on");
+        };
+        li.addEventListener("mouseenter", show); li.addEventListener("focus", show);
+        li.addEventListener("mouseleave", () => tip.classList.remove("on")); li.addEventListener("blur", () => tip.classList.remove("on"));
+      }
+      el.appendChild(li);
+    }
+  }
+  function show(i) {
+    const doc = DOCS[i];
+    document.getElementById("bench-doc").textContent = `${doc.name} · ${doc.pages}`;
+    rows(document.getElementById("rows-time"), doc, 1, fmtS);
+    rows(document.getElementById("rows-mem"), doc, 2, fmtMB);
+    const note = document.getElementById("doc-note");
+    note.textContent = doc.note || ""; note.hidden = !doc.note;
+  }
+  tabs(document.querySelector(".seg"), b => show(+b.dataset.doc));
+  show(0);
+  // the table view: every number
+  document.getElementById("bench-table").innerHTML = DOCS.flatMap(d => d.rows.map(r =>
+    `<tr${r[0] === "leanpdf" ? ' class="lead"' : ""}><td>${d.name}</td><td>${r[0]}</td><td class="num">${fmtS(r[1])}</td><td class="num">${fmtMB(r[2])}</td></tr>`)).join("");
+})();
+</script>
+</body>
+</html>

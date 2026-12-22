@@ -1,0 +1,23 @@
+# cargo-deny policy, checked in CI (security workflow): known vulnerabilities, licences, duplicate crates and
+# where crates come from.
+
+[graph]
+all-features = true
+
+[advisories]
+# a crate pulled from crates.io by its author is a warning sign
+yanked = "deny"
+
+[licenses]
+# permissive licences compatible with MIT OR Apache-2.0
+allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "Zlib", "Unicode-3.0"]
+confidence-threshold = 0.9
+
+[bans]
+# two versions of one crate (miniz_oxide today, through png) is reported, not fatal
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

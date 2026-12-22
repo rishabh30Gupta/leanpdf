@@ -1,22 +1,24 @@
-name: CI
+name: Tests
 
 on:
   push:
     branches: [main]
   pull_request:
-  schedule:
-    # weekly, so a newly published advisory against a dependency is reported even without new commits
-    - cron: "0 6 * * 1"
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  test:
+  lint:
+    name: Clippy
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -25,23 +27,103 @@ jobs:
           persist-credentials: false
       - name: Toolchain
         run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
-      - name: Clippy
-        run: |
-          cargo clippy --locked --release --all-targets -- -D warnings
-          cargo clippy --locked --release --all-targets --features python -- -D warnings
+      - name: Clippy (library and command line)
+        run: cargo clippy --locked --release --all-targets -- -D warnings
+      - name: Clippy (with the Python binding)
+        run: cargo clippy --locked --release --all-targets --features python -- -D warnings
         env:
           PYO3_NO_PYTHON: "1"
+
+  test:
+    name: Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Fonts for the TrueType test
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-dejavu-core
       - name: Tests
         run: cargo test --locked --release
 
-  audit:
+  msrv:
+    name: Minimum Rust version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain (rust-version from Cargo.toml)
+        run: |
+          msrv=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$msrv" --profile minimal && rustup default "$msrv"
+      - name: Tests
+        run: cargo test --locked --release
+
+  python:
+    name: Python wheel
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the manylinux wheel
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          command: build
+          args: --release --locked --out dist
+          manylinux: "2_28"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: |
+            3.10
+            3.13
+      - name: Smoke tests on the oldest and newest Python
+        run: |
+          for py in python3.10 python3.13; do
+            "$py" -m venv "venv-$py"
+            "venv-$py/bin/pip" install --quiet dist/*.whl
+            "venv-$py/bin/python" tests/python/test_leanpdf.py
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheel
+          path: dist/*.whl
+          retention-days: 14
+
+  pdf:
+    name: PDF validity
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install cargo-audit
-        run: cargo install cargo-audit --locked
-      - name: Audit dependencies (RustSec)
-        run: cargo audit --deny warnings
+      - name: Tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq qpdf poppler-utils
+          rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Render the examples and check every PDF is well formed
+        run: |
+          cargo build --locked --release
+          mkdir -p out
+          for f in examples/*.html; do
+            for opts in "--zoom 0.75" "--zoom 0.4 --pixel-snap" "--page-size Letter --landscape --margin-mm 15"; do
+              name="$(basename "$f" .html)-$(echo "$opts" | tr -cd 'a-z0-9')"
+              # shellcheck disable=SC2086 # the options are meant to split into words
+              target/release/leanpdf "$f" "out/$name.pdf" $opts
+              qpdf --check "out/$name.pdf" > /dev/null
+              test -n "$(pdftotext "out/$name.pdf" - | tr -d '[:space:]')"
+            done
+          done
+          ls -l out

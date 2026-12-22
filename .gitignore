@@ -1,5 +1,10 @@
 /target
 /target-*
 *.pdf
+!site/assets/*.pdf
 *.so
 __pycache__/
+fuzz/target
+fuzz/artifacts
+fuzz/coverage
+fuzz/Cargo.lock

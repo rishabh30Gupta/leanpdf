@@ -1,0 +1,30 @@
+[build-system]
+requires = ["maturin>=1.16,<2"]
+build-backend = "maturin"
+
+[project]
+name = "leanpdf"
+description = "A small, fast, low-memory HTML-to-PDF renderer that needs no browser: reports, invoices, statements, letters and other documents"
+readme = "README.md"
+license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
+requires-python = ">=3.10"
+keywords = ["pdf", "html", "html-to-pdf", "css", "renderer"]
+classifiers = [
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: 3",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Text Processing :: Markup :: HTML",
+]
+# the version comes from Cargo.toml
+dynamic = ["version"]
+
+[project.urls]
+Homepage = "https://rishabh30gupta.github.io/leanpdf/"
+Repository = "https://github.com/rishabh30Gupta/leanpdf"
+Security = "https://github.com/rishabh30Gupta/leanpdf/security/policy"
+
+[tool.maturin]
+features = ["python"]
+bindings = "pyo3"
+strip = true

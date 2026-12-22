@@ -1,0 +1,49 @@
+name: Fuzz
+
+# Random and mutated HTML through the whole renderer: any panic, hang or runaway memory is a failure.
+on:
+  schedule:
+    - cron: "41 3 * * 0"
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: How long to fuzz, in minutes
+        default: "15"
+  pull_request:
+    paths: [src/**, fuzz/**]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    name: Fuzz the renderer
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Nightly toolchain and cargo-fuzz
+        run: |
+          rustup toolchain install nightly --profile minimal && rustup default nightly
+          cargo install cargo-fuzz --locked --version 0.13.2
+      - name: Fuzz
+        env:
+          # pull requests get a short run; the weekly run and manual runs go longer
+          MINUTES: ${{ github.event_name == 'pull_request' && '3' || inputs.minutes || '30' }}
+        run: |
+          case "$MINUTES" in ''|*[!0-9]*) echo "minutes must be a number"; exit 1;; esac
+          cargo fuzz run render fuzz/corpus/render -- \
+            -max_total_time=$((MINUTES * 60)) -rss_limit_mb=2048 -timeout=10 -max_len=65536
+      - name: Keep the input that failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts
+          retention-days: 30

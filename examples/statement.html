@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Statement ST-2026-1104</title>
+<style>
+	body { color: #1f2328; }
+	h1 { font-size: 26px; margin: 0 0 4px 0; color: #0b3d2e; }
+	.muted { color: #6a737d; font-weight: normal; }
+	.head { display: flex; margin-bottom: 24px; border-bottom: 3px solid #0b3d2e; padding-bottom: 12px; }
+	.party { width: 50%; }
+	.meta { width: 50%; text-align: right; }
+	table { border-collapse: collapse; }
+	th { background: #0b3d2e; color: #ffffff; text-align: left; padding: 6px 8px; }
+	td { border-bottom: 1px solid #d0d7de; padding: 5px 8px; }
+	td.num, th.num { text-align: right; white-space: nowrap; }
+	tr.sub td { background: #f3f6f4; font-weight: bold; }
+	.total { margin-top: 16px; background: #0b3d2e; color: #ffffff; padding: 10px 12px; text-align: right; font-size: 18px; }
+	.notes { margin-top: 20px; border-left: 4px solid #c8a24a; padding: 6px 12px; background: #fbf7ec; }
+	.label { text-transform: uppercase; font-size: 11px; color: #6a737d; }
+</style>
+</head>
+<body>
+<div class="head">
+	<div class="party">
+		<h1>Example Co.</h1>
+		<div class="muted">1 Sample Street, Springfield<br>billing@example.com</div>
+	</div>
+	<div class="meta">
+		<div class="label">Statement</div>
+		<div><b>ST-2026-1104</b></div>
+		<div class="muted">Period 1 – 30 Nov 2026</div>
+		<div class="muted">Account Acme &amp; Sons</div>
+	</div>
+</div>
+
+<table style="width: 100%;">
+	<thead>
+		<tr><th>Date</th><th>Description</th><th>Reference</th><th class="num">Qty</th><th class="num">Amount</th></tr>
+	</thead>
+	<tbody>
+		<tr><td rowspan="3" style="vertical-align: top;">03 Nov</td><td>Standard package</td><td>ORD-10421</td><td class="num">2</td><td class="num">$59.98</td></tr>
+		<tr><td>Express add-on</td><td>ORD-10421</td><td class="num">1</td><td class="num">$12.50</td></tr>
+		<tr><td>Courier fee</td><td>ORD-10421</td><td class="num">1</td><td class="num">$4.00</td></tr>
+		<tr><td>09 Nov</td><td>Standard package</td><td>ORD-10477</td><td class="num">1</td><td class="num">$29.99</td></tr>
+		<tr><td>16 Nov</td><td>Premium package</td><td>ORD-10502</td><td class="num">3</td><td class="num">$134.97</td></tr>
+		<tr><td>21 Nov</td><td>Standard package</td><td>ORD-10533</td><td class="num">1</td><td class="num">$29.99</td></tr>
+		<tr><td>28 Nov</td><td>Credit: duplicate order</td><td>CR-0091</td><td class="num">1</td><td class="num" style="color: #b42318;">-$29.99</td></tr>
+		<tr class="sub"><td colspan="4">Subtotal</td><td class="num">$241.44</td></tr>
+		<tr><td colspan="4">Tax (8%)</td><td class="num">$19.32</td></tr>
+	</tbody>
+</table>
+
+<div class="total">Amount due <b>$260.76</b></div>
+
+<div class="notes">
+	<b>How to pay</b>
+	<ol>
+		<li>Bank transfer to the account on your contract, quoting <b>ST-2026-1104</b>.</li>
+		<li>Card payment at <a href="https://example.com/pay">example.com/pay</a>.</li>
+		<li>Questions: <a href="mailto:billing@example.com">billing@example.com</a>.</li>
+	</ol>
+</div>
+</body>
+</html>

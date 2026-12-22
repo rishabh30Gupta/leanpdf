@@ -1,0 +1,247 @@
+//! Features and bug fixes, checked against what ends up in the PDF: page contents are inflated and searched.
+use leanpdf::{render, Options};
+
+fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
+/// Every content stream, inflated, one string per page (fonts and images are not text and are skipped).
+fn pages(pdf: &[u8]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = pdf;
+    while let Some(i) = find(rest, b"stream\n") {
+        let body = &rest[i + 7..];
+        let end = find(body, b"endstream").unwrap();
+        let data = body[..end].strip_suffix(b"\n").unwrap_or(&body[..end]);
+        if let Ok(content) = miniz_oxide::inflate::decompress_to_vec_zlib(data) {
+            let text = String::from_utf8_lossy(&content).into_owned();
+            if text.contains(" Tm") || text.contains(" re") || text.contains(" l\n") || text.contains(" Do") {
+                out.push(text);
+            }
+        }
+        rest = &body[end + 9..];
+    }
+    out
+}
+
+/// The strings shown on each page, in drawing order: (page, text).
+fn shown(pdf: &[u8]) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    for (p, page) in pages(pdf).iter().enumerate() {
+        for line in page.lines() {
+            if line.ends_with(") Tj") {
+                let s = &line[line.find('(').unwrap() + 1..line.len() - 4];
+                out.push((p, s.replace("\\(", "(").replace("\\)", ")")));
+            } else if line.ends_with("> Tj") {
+                // a hex string: one char per byte
+                let hex = &line[1..line.len() - 4];
+                let bytes = (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap());
+                out.push((p, bytes.map(char::from).collect()));
+            }
+        }
+    }
+    out
+}
+
+/// (x, y) of every text object, in PDF points.
+fn positions(pdf: &[u8]) -> Vec<(f32, f32)> {
+    let mut out = Vec::new();
+    for page in pages(pdf) {
+        for line in page.lines().filter(|l| l.ends_with(" Tm")) {
+            let v: Vec<f32> = line.split_whitespace().filter_map(|t| t.parse().ok()).collect();
+            out.push((v[4], v[5]));
+        }
+    }
+    out
+}
+
+fn opts() -> Options {
+    Options { zoom: 1.0, ..Options::default() }
+}
+
+fn pdf(html: &str) -> Vec<u8> {
+    render(html, &opts()).unwrap()
+}
+
+#[test]
+fn a_cell_taller_than_a_page_keeps_every_line() {
+    let lines: String = (0..200).map(|i| format!("<p>LINE{i:03}</p>")).collect();
+    let out = pdf(&format!("<table style='width:100%'><tr><td>{lines}</td><td>side</td></tr></table><p>END</p>"));
+    let text = shown(&out);
+    for i in 0..200 {
+        assert!(text.iter().any(|t| t.1 == format!("LINE{i:03}")), "LINE{i:03} missing");
+    }
+    // in order, page by page, and the text after the table comes last
+    let pages_of: Vec<usize> = text.iter().filter(|t| t.1.starts_with("LINE")).map(|t| t.0).collect();
+    assert!(pages_of.windows(2).all(|w| w[0] <= w[1]) && pages_of.last() > pages_of.first());
+    assert_eq!(text.last().unwrap().1, "END");
+    // no line is drawn below the bottom margin or above the top one
+    let o = opts();
+    for (_, y) in positions(&out) {
+        assert!(y > o.margin - 1.0 && y < o.page_height - o.margin + 1.0, "y {y}");
+    }
+}
+
+#[test]
+fn text_directly_inside_flex_is_kept() {
+    let text = shown(&pdf("<div style='display:flex'>Total: <b>$12.00</b></div>"));
+    let all: Vec<&str> = text.iter().map(|t| t.1.as_str()).collect();
+    assert!(all.contains(&"Total:") && all.contains(&"$12.00"), "{all:?}");
+}
+
+#[test]
+fn rowspan_cells_span_rows_and_do_not_push_cells_over() {
+    let out = pdf("<table style='width:400px'><tr><td rowspan=2>A</td><td>B</td></tr><tr><td>C</td></tr></table>");
+    let p = positions(&out);
+    // drawing order: A, B (row 1), C (row 2); C sits under B, not under A
+    assert_eq!(p.len(), 3, "{p:?}");
+    assert!((p[1].0 - p[2].0).abs() < 0.01, "C under B: {p:?}");
+    // A is centred across both rows: between B and C
+    assert!(p[0].1 < p[1].1 && p[0].1 > p[2].1, "{p:?}");
+}
+
+#[test]
+fn list_items_get_markers() {
+    let text = shown(&pdf("<ul><li>one<li>two</ul><ol start=3><li>three<li>four</ol><ol style='list-style:upper-roman'><li>x</ol><ul style='list-style:none'><li>bare</ul>"));
+    let all: Vec<&str> = text.iter().map(|t| t.1.as_str()).collect();
+    // the bullet is WinAnsi byte 0x95
+    assert_eq!(all.iter().filter(|t| **t == "\u{95}").count(), 2, "{all:?}");
+    for want in ["3.", "4.", "I.", "bare"] {
+        assert!(all.contains(&want), "missing {want}: {all:?}");
+    }
+    // markers and items: 2 + 2 bullets and words, 2 + 2 numbers and words, 1 + 1 numeral and word, and the bare item
+    assert_eq!(all.len(), 11, "{all:?}");
+}
+
+#[test]
+fn colours_backgrounds_and_border_widths() {
+    let out = pdf("<p style='color:#c00'>red</p><div style='background:rgb(0,0,255);border:4px solid green'>box</div>\
+                   <table><tr><td bgcolor=yellow>cell</td></tr></table><p style='color:transparent'>still black</p>");
+    let page = &pages(&out)[0];
+    assert!(page.contains("0.8 0 0 rg"), "text colour");
+    assert!(page.contains("0 0 1 rg"), "background fill");
+    assert!(page.contains("1 1 0 rg"), "bgcolor attribute");
+    assert!(page.contains("0 0.5019608 0 RG"), "border colour: {page}");
+    assert!(page.contains(" re\nf"), "filled rectangle");
+    // a 4px border at zoom 1 is 3 pt wide
+    assert!(page.contains("3 w"), "border width");
+    // backgrounds are drawn before (under) the text
+    assert!(page.find(" re\n").unwrap() < page.find(" Tj").unwrap());
+}
+
+#[test]
+fn thead_rows_repeat_on_every_page() {
+    let rows: String = (0..400).map(|i| format!("<tr><td>row {i}</td></tr>")).collect();
+    let out = pdf(&format!("<table><thead><tr><th>HEAD</th></tr></thead><tbody>{rows}</tbody></table>"));
+    let text = shown(&out);
+    let npages = text.last().unwrap().0 + 1;
+    assert!(npages > 2);
+    let heads: Vec<usize> = text.iter().filter(|t| t.1 == "HEAD").map(|t| t.0).collect();
+    assert_eq!(heads, (0..npages).collect::<Vec<_>>());
+    // the header is the first thing on each page, and no row is lost
+    for p in 0..npages {
+        assert_eq!(text.iter().find(|t| t.0 == p).unwrap().1, "HEAD");
+    }
+    assert_eq!(text.iter().filter(|t| t.1.starts_with("row ")).count(), 400);
+}
+
+#[test]
+fn forced_page_breaks() {
+    let text = shown(&pdf("<p>one</p><div style='page-break-before:always'>two</div><p style='break-after:page'>three</p><p>four</p>"));
+    let page = |s: &str| text.iter().find(|t| t.1 == s).unwrap().0;
+    assert_eq!((page("one"), page("two"), page("three"), page("four")), (0, 1, 1, 2));
+    // a break before the very first content does not leave a blank first page
+    let text = shown(&pdf("<div style='page-break-before:always'>first</div>"));
+    assert_eq!(text[0].0, 0);
+}
+
+#[test]
+fn links_are_clickable_only_for_web_and_mail() {
+    let out = pdf("<a href='https://example.com/a'>web</a> <a href='mailto:x@example.com'>mail</a> \
+                   <a href='javascript:alert(1)'>js</a> <a href='file:///etc/passwd'>file</a> <a href='/rel'>rel</a>");
+    let s = String::from_utf8_lossy(&out);
+    assert_eq!(s.matches("/Subtype /Link").count(), 2);
+    assert!(s.contains("(https://example.com/a)") && s.contains("(mailto:x@example.com)"));
+    for bad in ["javascript", "file:", "/rel"] {
+        assert!(!s.contains(bad), "{bad} must not be a link");
+    }
+}
+
+#[test]
+fn text_styles() {
+    let text = shown(&pdf("<p style='text-transform:uppercase'>loud words</p><p style='text-transform:capitalize'>a title here</p>"));
+    let all: Vec<&str> = text.iter().map(|t| t.1.as_str()).collect();
+    assert!(all.contains(&"LOUD WORDS") && all.contains(&"A Title Here"), "{all:?}");
+    // underline: a line under the word
+    let page = &pages(&pdf("<u>under</u>"))[0];
+    assert!(page.contains(" l\n"), "{page}");
+    // nowrap keeps a long run on one line in a narrow box
+    let p = positions(&pdf("<div style='width:40px;white-space:nowrap'>one two three four</div>"));
+    assert_eq!(p.len(), 1, "{p:?}");
+    // line-height: 2 doubles the distance between lines
+    let p = positions(&pdf("<div style='line-height:2;width:30px'>aa bb</div>"));
+    assert!(((p[0].1 - p[1].1) / 0.75 - 32.0).abs() < 0.1, "{p:?}");
+}
+
+#[test]
+fn vertical_align_top_and_bottom() {
+    let html = |v: &str| format!("<table><tr><td>a<br>b<br>c</td><td style='vertical-align:{v}'>x</td></tr></table>");
+    let y = |v: &str| positions(&pdf(&html(v)))[3].1;
+    assert!(y("top") > y("middle") && y("middle") > y("bottom"));
+}
+
+#[test]
+fn document_title_goes_into_the_pdf() {
+    let out = pdf("<html><head><title>Invoice  INV-1</title></head><body>x</body></html>");
+    assert!(find(&out, b"/Title (Invoice INV-1)").is_some());
+}
+
+#[test]
+fn jpeg_images_pass_through() {
+    // just a JPEG frame header: the PDF carries the file as it is and the viewer decodes it
+    let jpeg = [0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x00, 0x10, 0x00, 0x20, 0x03, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xFF, 0xD9];
+    let mut o = opts();
+    o.images.insert("p.jpg".into(), jpeg.to_vec());
+    let out = render("<img src=p.jpg>", &o).unwrap();
+    let s = String::from_utf8_lossy(&out);
+    assert!(s.contains("/DCTDecode") && s.contains("/Width 32") && s.contains("/Height 16"));
+    // a truncated one is an error
+    o.images.insert("p.jpg".into(), jpeg[..8].to_vec());
+    assert!(render("<img src=p.jpg>", &o).is_err());
+}
+
+#[test]
+fn page_sizes() {
+    assert_eq!(leanpdf::page_size("letter"), Some((612.0, 792.0)));
+    assert_eq!(leanpdf::page_size("A3"), Some((841.89, 1190.55)));
+    assert_eq!(leanpdf::page_size("B9"), None);
+}
+
+#[test]
+fn bordered_block_split_across_pages_is_drawn_on_each() {
+    let body: String = (0..120).map(|i| format!("<p>para {i}</p>")).collect();
+    let out = pdf(&format!("<div style='border:1px solid black;background:#eee'>{body}</div>"));
+    let pg = pages(&out);
+    assert!(pg.len() >= 2);
+    for p in &pg {
+        // each page has the box's background and its side borders
+        assert!(p.contains(" re\nf") && p.matches(" l\n").count() >= 2, "{p}");
+    }
+}
+
+#[test]
+fn flex_percentages_are_of_the_container() {
+    let o = opts();
+    let p = positions(&pdf("<div style='display:flex'><div style='width:50%'>L</div><div style='width:50%;text-align:right'>R</div></div>"));
+    // R ends at the right edge of the content area, not three quarters of the way across
+    let content_w = o.page_width - 2.0 * o.margin;
+    assert!(p[1].0 > o.margin + content_w * 0.9, "{p:?}");
+}
+
+#[test]
+fn links_are_blue_and_underlined_unless_styled() {
+    let page = &pages(&pdf("<a href='https://example.com/'>link</a>"))[0];
+    assert!(page.contains("0 0 0.93333334 rg") && page.contains(" l\n"), "{page}");
+    let page = &pages(&pdf("<style>a { color: black; text-decoration: none }</style><a href='https://example.com/'>link</a>"))[0];
+    assert!(!page.contains(" rg") && !page.contains(" l\n"), "{page}");
+}

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Quarterly service report, Q4 2026</title>
+<style>
+	body { color: #1f2328; line-height: 1.45; }
+	h1 { font-size: 30px; margin: 0 0 4px 0; color: #12355b; }
+	h2 { font-size: 18px; color: #12355b; border-bottom: 2px solid #12355b; padding-bottom: 4px; margin-top: 28px; }
+	.sub { color: #57606a; margin: 0 0 20px 0; }
+	.kpis { display: flex; margin: 16px 0 8px 0; }
+	.kpi { width: 20%; border-left: 4px solid #12355b; background: #f2f5f9; padding: 10px 12px; margin-right: 12px; }
+	.kpi .n { font-size: 22px; font-weight: bold; }
+	.kpi .l { font-size: 12px; color: #57606a; text-transform: uppercase; }
+	table { width: 100%; border-collapse: collapse; }
+	th { background: #12355b; color: #ffffff; text-align: left; padding: 5px 8px; }
+	td { border-bottom: 1px solid #d0d7de; padding: 4px 8px; }
+	td.num, th.num { text-align: right; }
+	tr.warn td { background: #fff4e5; }
+	.note { border: 1px solid #d0d7de; background: #f6f8fa; padding: 10px 14px; margin-top: 16px; }
+	.up { color: #1a7f37; }
+	.down { color: #cf222e; }
+</style>
+</head>
+<body>
+<h1>Quarterly service report</h1>
+<p class="sub">Example Co. · Q4 2026 · Prepared 2 January 2027</p>
+
+<div class="kpis">
+	<div class="kpi"><div class="l">Uptime</div><div class="n">99.97%</div></div>
+	<div class="kpi"><div class="l">Requests</div><div class="n">48.2 M</div></div>
+	<div class="kpi"><div class="l">Median latency</div><div class="n">84 ms</div></div>
+	<div class="kpi"><div class="l">Incidents</div><div class="n">3</div></div>
+</div>
+
+<h2>Summary</h2>
+<p>Traffic grew <span class="up">12% against Q3</span>, mostly from the new reporting API. Median latency stayed flat
+while peak load rose, after the cache change in October. Two of the three incidents came from one upstream provider;
+both were resolved within the hour. Error budget use was <b>38%</b> for the quarter.</p>
+
+<h2>Highlights</h2>
+<ol>
+	<li><b>Cache rewrite</b> shipped on 14 October; p95 latency fell from 310 ms to 190 ms.</li>
+	<li><b>Second region</b> took live traffic from 2 November, with automatic failover tested twice.</li>
+	<li><b>Cost per million requests</b> went down <span class="up">9%</span>, to $1.84.</li>
+</ol>
+
+<h2>Incidents</h2>
+<ul>
+	<li><b>7 Oct</b>, 41 minutes: upstream payment provider timeouts. Retries were capped; no data lost.</li>
+	<li><b>19 Nov</b>, 22 minutes: certificate renewal failed on one load balancer. Alerting now fires 14 days early.</li>
+	<li><b>3 Dec</b>, 55 minutes: upstream provider again. A second provider is being added in Q1.</li>
+</ul>
+
+<div class="note"><b>Method.</b> Uptime is measured from three external probes every 30 seconds. Latency figures are
+server-side and exclude client network time. Full definitions are in the service level agreement, section 4.</div>
+
+<h2 style="page-break-before: always;">Daily traffic</h2>
+<table>
+	<thead><tr><th>Date</th><th class="num">Requests</th><th class="num">Errors</th><th class="num">Median</th><th class="num">p95</th><th class="num">vs Q3</th></tr></thead>
+	<tbody>
+		<tr><td>1 Oct</td><td class="num">498,210</td><td class="num">112</td><td class="num">86 ms</td><td class="num">304 ms</td><td class="num up">+8%</td></tr>
+		<tr><td>2 Oct</td><td class="num">512,904</td><td class="num">97</td><td class="num">85 ms</td><td class="num">298 ms</td><td class="num up">+9%</td></tr>
+		<tr><td>3 Oct</td><td class="num">505,377</td><td class="num">101</td><td class="num">84 ms</td><td class="num">301 ms</td><td class="num up">+7%</td></tr>
+		<tr><td>4 Oct</td><td class="num">421,650</td><td class="num">88</td><td class="num">83 ms</td><td class="num">287 ms</td><td class="num up">+5%</td></tr>
+		<tr><td>5 Oct</td><td class="num">398,034</td><td class="num">79</td><td class="num">83 ms</td><td class="num">281 ms</td><td class="num up">+4%</td></tr>
+		<tr><td>6 Oct</td><td class="num">520,118</td><td class="num">104</td><td class="num">85 ms</td><td class="num">299 ms</td><td class="num up">+10%</td></tr>
+		<tr class="warn"><td>7 Oct</td><td class="num">517,442</td><td class="num">2,816</td><td class="num">131 ms</td><td class="num">1,240 ms</td><td class="num down">-3%</td></tr>
+		<tr><td>8 Oct</td><td class="num">529,006</td><td class="num">108</td><td class="num">85 ms</td><td class="num">296 ms</td><td class="num up">+11%</td></tr>
+		<tr><td>9 Oct</td><td class="num">533,871</td><td class="num">99</td><td class="num">84 ms</td><td class="num">292 ms</td><td class="num up">+12%</td></tr>
+		<tr><td>10 Oct</td><td class="num">541,265</td><td class="num">103</td><td class="num">84 ms</td><td class="num">289 ms</td><td class="num up">+12%</td></tr>
+		<tr><td>11 Oct</td><td class="num">447,930</td><td class="num">85</td><td class="num">83 ms</td><td class="num">280 ms</td><td class="num up">+6%</td></tr>
+		<tr><td>12 Oct</td><td class="num">412,388</td><td class="num">81</td><td class="num">82 ms</td><td class="num">276 ms</td><td class="num up">+5%</td></tr>
+		<tr><td>13 Oct</td><td class="num">548,702</td><td class="num">110</td><td class="num">85 ms</td><td class="num">294 ms</td><td class="num up">+13%</td></tr>
+		<tr><td>14 Oct</td><td class="num">552,119</td><td class="num">96</td><td class="num">79 ms</td><td class="num">214 ms</td><td class="num up">+13%</td></tr>
+		<tr><td>15 Oct</td><td class="num">556,840</td><td class="num">94</td><td class="num">78 ms</td><td class="num">196 ms</td><td class="num up">+14%</td></tr>
+		<tr><td>16 Oct</td><td class="num">561,377</td><td class="num">92</td><td class="num">78 ms</td><td class="num">192 ms</td><td class="num up">+14%</td></tr>
+	</tbody>
+</table>
+<p class="sub" style="margin-top: 8px;">The full daily table for the quarter is in the data export; October is shown here.</p>
+</body>
+</html>

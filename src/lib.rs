@@ -1,9 +1,10 @@
-//! leanpdf: a small, fast, low-memory HTML-to-PDF renderer for table-heavy documents.
+//! leanpdf: a small, fast, low-memory HTML-to-PDF renderer that needs no browser.
 //!
-//! It supports the subset of HTML and CSS that generated documents (invoices, reports, statements) typically
-//! use (blocks, inline text, <br>, <b>, tables with colspan and borders, a flex row, margins, padding, widths, text-align, page-break-inside: avoid, PNG images
-//! passed in by the caller). It never fetches anything over the network: an <img> whose src is not in
-//! `Options::images` is left blank.
+//! It lays out the HTML and CSS that printed documents (reports, statements, invoices, letters) use, the way a
+//! browser would: blocks, inline text, lists, tables with colspan, rowspan, borders and repeated headers, a flex row,
+//! margins, padding, widths, colours and backgrounds, page breaks, links, and PNG or JPEG images passed in by the
+//! caller. It never fetches anything over the network: an <img> whose src is not in `Options::images` is left
+//! blank.
 
 // The renderer itself has no unsafe code (the optional pyo3 binding generates some in its macros).
 #![cfg_attr(not(feature = "python"), forbid(unsafe_code))]
@@ -28,7 +29,7 @@ pub enum Error {
     InputTooLarge { bytes: usize, limit: usize },
     /// The document would need more than `Options::max_pages` pages.
     TooManyPages { limit: usize },
-    /// An image is not a PNG this renderer can read, or is larger than `Options::max_image_pixels`.
+    /// An image is not a PNG or JPEG this renderer can read, or is larger than `Options::max_image_pixels`.
     BadImage(String),
     /// A font is not a TrueType (glyf) font this renderer can read, or only one of the pair was given.
     BadFont,
@@ -40,7 +41,7 @@ impl fmt::Display for Error {
             Error::InvalidOptions(why) => write!(f, "invalid options: {why}"),
             Error::InputTooLarge { bytes, limit } => write!(f, "HTML is {bytes} bytes, over the limit of {limit}"),
             Error::TooManyPages { limit } => write!(f, "document needs more than {limit} pages"),
-            Error::BadImage(src) => write!(f, "image {src:?} is not a readable PNG within the size limit"),
+            Error::BadImage(src) => write!(f, "image {src:?} is not a readable PNG or JPEG within the size limit"),
             Error::BadFont => write!(f, "fonts must be a pair of readable TrueType (glyf) fonts: regular and bold"),
         }
     }
@@ -49,13 +50,13 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 pub struct Options {
-    /// Like wkhtmltopdf's --zoom: CSS px are scaled by this much.
+    /// CSS px are scaled by this much: 1 prints like a browser at 100% (1 px = 0.75 pt), like wkhtmltopdf's --zoom.
     pub zoom: f32,
     /// Page size and margin in PDF points (A4, 10 mm by default).
     pub page_width: f32,
     pub page_height: f32,
     pub margin: f32,
-    /// <img src> -> PNG bytes
+    /// <img src> -> PNG or JPEG bytes
     pub images: HashMap<String, Vec<u8>>,
     /// zlib level for page content, 0-10 (1 is fast, 6 is the usual default)
     pub compression: u8,
@@ -75,7 +76,7 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Options {
-            zoom: 0.4,
+            zoom: 1.0,
             page_width: 595.28,
             page_height: 841.89,
             margin: 28.35,
@@ -89,6 +90,55 @@ impl Default for Options {
             max_image_pixels: 25_000_000,
         }
     }
+}
+
+/// A page size by name (A3, A4, A5, Letter, Legal, Tabloid), in PDF points, portrait.
+pub fn page_size(name: &str) -> Option<(f32, f32)> {
+    Some(match name.to_ascii_lowercase().as_str() {
+        "a3" => (841.89, 1190.55),
+        "a4" => (595.28, 841.89),
+        "a5" => (419.53, 595.28),
+        "letter" => (612.0, 792.0),
+        "legal" => (612.0, 1008.0),
+        "tabloid" => (792.0, 1224.0),
+        _ => return None,
+    })
+}
+
+fn decode_image(data: &[u8], max_pixels: u64) -> Option<pdf::Image> {
+    if data.starts_with(&[0xFF, 0xD8]) {
+        jpeg_info(data, max_pixels)
+    } else {
+        decode_png(data, max_pixels)
+    }
+}
+
+/// A JPEG's size and colour components, read from its frame header. The file itself goes into the PDF unchanged
+/// (nothing here decodes it).
+fn jpeg_info(data: &[u8], max_pixels: u64) -> Option<pdf::Image> {
+    let mut i = 2;
+    while i + 4 <= data.len() {
+        if data[i] != 0xFF {
+            return None;
+        }
+        let marker = data[i + 1];
+        if marker == 0xFF {
+            i += 1;
+            continue;
+        }
+        let len = u16::from_be_bytes([data[i + 2], data[i + 3]]) as usize;
+        // start of frame (baseline, extended, progressive), not DHT (C4), JPG (C8) or DAC (CC)
+        if matches!(marker, 0xC0..=0xCF) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
+            let f = data.get(i + 4..i + 2 + len)?;
+            let (height, width, components) = (u16::from_be_bytes([f[1], f[2]]) as u32, u16::from_be_bytes([f[3], f[4]]) as u32, f[5]);
+            if width == 0 || height == 0 || width as u64 * height as u64 > max_pixels || !matches!(components, 1 | 3 | 4) {
+                return None;
+            }
+            return Some(pdf::Image { width, height, data: pdf::ImageData::Jpeg { data: data.to_vec(), components } });
+        }
+        i += 2 + len;
+    }
+    None
 }
 
 fn decode_png(data: &[u8], max_pixels: u64) -> Option<pdf::Image> {
@@ -128,7 +178,7 @@ fn decode_png(data: &[u8], max_pixels: u64) -> Option<pdf::Image> {
         }
         _ => return None,
     }
-    Some(pdf::Image { width: w, height: h, data: miniz_oxide::deflate::compress_to_vec_zlib(&rgb, 6) })
+    Some(pdf::Image { width: w, height: h, data: pdf::ImageData::Flate { data: miniz_oxide::deflate::compress_to_vec_zlib(&rgb, 6), gray: false } })
 }
 
 fn check(html: &str, opts: &Options) -> Result<(), Error> {
@@ -151,6 +201,29 @@ fn check(html: &str, opts: &Options) -> Result<(), Error> {
         return Err(Error::InputTooLarge { bytes: html.len(), limit });
     }
     Ok(())
+}
+
+/// The document's <title>, if it has one.
+fn title(n: dom::NodeRef) -> Option<String> {
+    let mut stack = vec![n];
+    let mut seen = 0;
+    while let Some(n) = stack.pop() {
+        seen += 1;
+        if seen > 10_000 {
+            return None;
+        }
+        for c in n.children() {
+            if c.tag() == "title" {
+                let t: String = c.children().filter(|t| t.is_text()).map(|t| t.text().into_owned()).collect();
+                let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+                return (!t.is_empty()).then(|| t.chars().take(500).collect());
+            }
+            if matches!(c.tag(), "html" | "head") {
+                stack.push(c);
+            }
+        }
+    }
+    None
 }
 
 /// Renders an HTML document to PDF bytes.
@@ -180,7 +253,7 @@ pub fn render(html: &str, opts: &Options) -> Result<Vec<u8>, Error> {
     let mut images = Vec::new();
     let mut lookup_table: HashMap<String, (usize, f32, f32)> = HashMap::new();
     for (src, bytes) in &opts.images {
-        let img = decode_png(bytes, opts.max_image_pixels).ok_or_else(|| Error::BadImage(src.clone()))?;
+        let img = decode_image(bytes, opts.max_image_pixels).ok_or_else(|| Error::BadImage(src.clone()))?;
         lookup_table.insert(src.clone(), (images.len(), img.width as f32, img.height as f32));
         images.push(img);
     }
@@ -195,13 +268,14 @@ pub fn render(html: &str, opts: &Options) -> Result<Vec<u8>, Error> {
         _ => return Err(Error::BadFont),
     };
     let snap = font::Snap(opts.pixel_snap.then_some(opts.zoom));
-    let sink = pdf::Paginator::new(opts.page_width, opts.page_height, opts.margin, opts.zoom, images, opts.compression,
+    let mut sink = pdf::Paginator::new(opts.page_width, opts.page_height, opts.margin, opts.zoom, images, opts.compression,
                                    opts.max_pages, fonts, snap);
     let mut width_px = (opts.page_width - 2.0 * opts.margin) / (opts.zoom * 0.75);
     if opts.pixel_snap {
         // the page is laid out in whole device pixels
         width_px = (width_px * opts.zoom).floor() / opts.zoom;
     }
+    sink.title = title(doc.root());
     let mut layouter = layout::Layouter::new(sheet, sink, &lookup);
     let root_style = css::Style::root();
     layouter.flow(doc.root(), &root_style, 0.0, width_px, 0.0);
@@ -219,10 +293,12 @@ mod python {
     use pyo3::types::{PyBytes, PyString};
     use std::collections::HashMap;
 
-    /// html_to_pdf(html, zoom=0.4, images=None, compression=3, font=None, bold_font=None, pixel_snap=False) -> bytes;
+    /// html_to_pdf(html, zoom=1.0, images=None, compression=3, font=None, bold_font=None, pixel_snap=False,
+    ///             page_size="A4", landscape=False, margin_mm=None) -> bytes;
     /// raises ValueError when the document, fonts or options are out of bounds
     #[pyfunction]
-    #[pyo3(signature = (html, zoom=0.4, images=None, compression=3, font=None, bold_font=None, pixel_snap=false))]
+    #[pyo3(signature = (html, zoom=1.0, images=None, compression=3, font=None, bold_font=None, pixel_snap=false,
+                        page_size="A4", landscape=false, margin_mm=None))]
     #[allow(clippy::too_many_arguments)]
     fn html_to_pdf<'py>(
         py: Python<'py>,
@@ -233,7 +309,16 @@ mod python {
         font: Option<Vec<u8>>,
         bold_font: Option<Vec<u8>>,
         pixel_snap: bool,
+        page_size: &str,
+        landscape: bool,
+        margin_mm: Option<f32>,
     ) -> PyResult<Bound<'py, PyBytes>> {
+        let (mut page_width, mut page_height) = super::page_size(page_size)
+            .ok_or_else(|| PyValueError::new_err("page_size must be one of A3, A4, A5, Letter, Legal, Tabloid"))?;
+        if landscape {
+            std::mem::swap(&mut page_width, &mut page_height);
+        }
+        let defaults = super::Options::default();
         let opts = super::Options {
             zoom,
             images: images.unwrap_or_default(),
@@ -241,7 +326,10 @@ mod python {
             font,
             bold_font,
             pixel_snap,
-            ..Default::default()
+            page_width,
+            page_height,
+            margin: margin_mm.map_or(defaults.margin, |m| m * 72.0 / 25.4),
+            ..defaults
         };
         // borrows Python's UTF-8 copy of the string; no second copy of a large document
         let html: &str = html.to_str()?;
@@ -252,6 +340,7 @@ mod python {
     #[pymodule]
     fn leanpdf(m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_function(wrap_pyfunction!(html_to_pdf, m)?)?;
+        m.add("__version__", env!("CARGO_PKG_VERSION"))?;
         Ok(())
     }
 }

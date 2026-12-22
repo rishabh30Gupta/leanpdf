@@ -2,6 +2,7 @@
 
 usage: python bench.py SHAPE ENGINE N
   SHAPE  statement (one long table of N rows) | itemised (N small boxed tables, kept together)
+         | report (N sections of headings, text, coloured figure boxes, a list and a small table)
   ENGINE leanpdf | wkhtmltopdf | chromium | weasyprint | plutoprint | xhtml2pdf
 Prints one JSON line: pages, seconds, peak container memory (cgroup, what Kubernetes enforces).
 """
@@ -50,10 +51,50 @@ TEMPLATE = """<!DOCTYPE html>
 {% endif %}
 </body></html>"""
 
+REPORT = """<!DOCTYPE html>
+<html><head><title>Operations report</title><style>
+  body { font-family: Helvetica, Arial, sans-serif; font-size: 12px; color: #1f2328; line-height: 1.4; }
+  h1 { font-size: 26px; color: #12355b; margin: 0 0 4px 0; }
+  h2 { font-size: 16px; color: #12355b; border-bottom: 2px solid #12355b; padding-bottom: 3px; margin: 22px 0 8px 0; }
+  .figs { display: flex; margin: 8px 0; }
+  .fig { width: 30%; margin-right: 3%; background: #f2f5f9; border-left: 4px solid #12355b; padding: 6px 8px; }
+  .fig b { display: block; font-size: 16px; }
+  .up { color: #1a7f37; } .down { color: #cf222e; }
+  table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+  th { background: #12355b; color: #ffffff; text-align: left; padding: 3px 6px; }
+  td { border-bottom: 1px solid #d0d7de; padding: 3px 6px; }
+  td.n, th.n { text-align: right; }
+</style></head><body>
+<h1>Operations report</h1>
+<p>Example Co. &middot; synthetic data</p>
+{% for it in items %}
+<h2>Section {{ it.n }}: {{ it.desc }}</h2>
+<p>Volume in this area was <span class="{{ 'up' if it.qty > 1 else 'down' }}">{{ it.qty * 4 }}% {{ 'higher' if it.qty > 1 else 'lower' }}</span>
+than last period. Most of the change came from {{ it.loc }}, where the new process went live on {{ it.date }}. Response
+times stayed within the target, and no follow-up actions are open for this section.</p>
+<div class="figs">
+  <div class="fig">Requests<b>{{ it.n * 37 % 9000 + 1000 }}</b></div>
+  <div class="fig">Median time<b>{{ it.n % 60 + 40 }} ms</b></div>
+  <div class="fig">Cost<b>${{ it.amount }}</b></div>
+</div>
+<ul>
+  <li><b>Owner:</b> team {{ "ABCDE"[it.n % 5] }}, reviewed {{ it.date }}</li>
+  <li><b>Change:</b> {{ it.desc }} moved to the new schedule</li>
+  <li><b>Next step:</b> review again next period</li>
+</ul>
+<table>
+  <thead><tr><th>Measure</th><th class="n">This period</th><th class="n">Last period</th><th class="n">Change</th></tr></thead>
+  <tr><td>Requests</td><td class="n">{{ it.n * 37 % 9000 + 1000 }}</td><td class="n">{{ it.n * 31 % 9000 + 1000 }}</td><td class="n">{{ it.qty }}%</td></tr>
+  <tr><td>Errors</td><td class="n">{{ it.n % 40 }}</td><td class="n">{{ it.n % 37 }}</td><td class="n">-{{ it.qty }}%</td></tr>
+  <tr><td>Cost</td><td class="n">${{ it.amount }}</td><td class="n">${{ it.unit }}</td><td class="n">{{ it.qty * 2 }}%</td></tr>
+</table>
+{% endfor %}
+</body></html>"""
+
 items = [dict(n=i + 1, desc="Standard service package %05d" % i, date="2026-11-%02d" % (i % 28 + 1),
               loc="Location %s" % "ABCDE"[i % 5], qty=1 + i % 3, unit="29.99", amount="%.2f" % (29.99 * (1 + i % 3)))
          for i in range(N)]
-html = jinja2.Template(TEMPLATE, autoescape=True).render(items=items, total="%.2f" % sum(float(i["amount"]) for i in items), shape=SHAPE)
+html = jinja2.Template(REPORT if SHAPE == "report" else TEMPLATE, autoescape=True).render(items=items, total="%.2f" % sum(float(i["amount"]) for i in items), shape=SHAPE)
 
 peak = 0
 stop = False
@@ -78,7 +119,7 @@ elif ENGINE == "chromium":
     with sync_playwright() as p:
         b = p.chromium.launch()
         pg = b.new_page(); pg.set_content(html, wait_until="load")
-        pdf = pg.pdf(format="A4", margin=dict(top="10mm", bottom="10mm", left="10mm", right="10mm")); b.close()
+        pdf = pg.pdf(format="A4", print_background=True, margin=dict(top="10mm", bottom="10mm", left="10mm", right="10mm")); b.close()
 elif ENGINE == "weasyprint":
     from weasyprint import HTML
     pdf = HTML(string=html).write_pdf()
