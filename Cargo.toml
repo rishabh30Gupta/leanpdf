@@ -2,6 +2,7 @@
 name = "leanpdf"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.88"
 description = "A small, fast, low-memory HTML-to-PDF renderer for table-heavy documents such as invoices and reports"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/rishabh30Gupta/leanpdf"

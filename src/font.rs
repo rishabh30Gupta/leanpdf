@@ -359,6 +359,13 @@ impl Snap {
             _ => 1.0,
         }
     }
+    /// A length in CSS px, in whole device pixels (at least one) when snapping.
+    pub fn px(self, v: f32) -> f32 {
+        match self.0 {
+            Some(z) => (v * z).round().max(1.0) / z,
+            None => v,
+        }
+    }
 }
 
 impl Fonts {

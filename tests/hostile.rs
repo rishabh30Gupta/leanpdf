@@ -124,3 +124,36 @@ fn page_amplification_is_bounded() {
     let pdf = ok_fast(&html);
     assert!(pdf.len() < 2_000_000);
 }
+
+#[test]
+fn huge_rowspan_and_thead_are_bounded() {
+    let rows = "<tr><td>x</td></tr>".repeat(20_000);
+    ok_fast(&format!("<table><tr><td rowspan=999999999>a</td><td>b</td></tr>{rows}</table>"));
+    ok_fast(&format!("<table><thead>{rows}</thead><tbody><tr><td>y</td></tr></tbody></table>"));
+}
+
+#[test]
+fn one_enormous_cell_is_linear() {
+    let lines = "<br>w".repeat(200_000);
+    let html = format!("<table><tr><td>{lines}</td><td style='border:1px solid;background:red'>z</td></tr></table>");
+    let t = Instant::now();
+    let r = render(&html, &Options::default());
+    assert!(t.elapsed() < Duration::from_secs(10), "took {:?}", t.elapsed());
+    assert!(r.is_ok() || r == Err(Error::TooManyPages { limit: 50_000 }));
+}
+
+#[test]
+fn deep_lists_boxes_and_links() {
+    ok_fast(&format!("{}x", "<ul><li style='border:3px solid red;background:#eee'>".repeat(100_000)));
+    ok_fast(&format!("{}x", "<a href='https://example.com/'>".repeat(100_000)));
+    ok_fast(&"<a href='https://example.com/'>link</a> ".repeat(50_000));
+}
+
+#[test]
+fn extreme_new_property_values() {
+    ok_fast("<div style='line-height:1e30;border-width:1e30px;border:1e30px solid #zzzzzz;color:rgb(1e40,nan,-5)'>x</div>\
+             <p style='line-height:-5;list-style:decimal'>y</p><ol start=-9223372036854775808><li>a<li>b</ol>\
+             <ol start=9223372036854775807><li>a<li>b</ol><div style='page-break-before:always'></div>".repeat(200).as_str());
+    let r = render(&"<div style='page-break-after:always'>x</div>".repeat(60_000), &Options::default());
+    assert_eq!(r, Err(Error::TooManyPages { limit: 50_000 }));
+}

@@ -3,3 +3,7 @@
 *.pdf
 *.so
 __pycache__/
+fuzz/target
+fuzz/artifacts
+fuzz/coverage
+fuzz/Cargo.lock

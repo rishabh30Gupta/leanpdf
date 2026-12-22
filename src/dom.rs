@@ -179,6 +179,11 @@ impl<'s> Doc<'s> {
                     "td" | "th" => d.close_within_table(&mut stack, &["td", "th"], &["tr", "table"]),
                     "tr" => d.close_within_table(&mut stack, &["td", "th", "tr"], &["table"]),
                     "tbody" | "thead" | "tfoot" => d.close_within_table(&mut stack, &["td", "th", "tr", "tbody", "thead", "tfoot"], &["table"]),
+                    // <li> closes the open item of its own list; <p> and a block start close an open <p>
+                    "li" => d.close_within_table(&mut stack, &["li"], &["ul", "ol", "table", "td", "th"]),
+                    "p" | "div" | "ul" | "ol" | "table" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "hr" => {
+                        d.close_within_table(&mut stack, &["p"], &["div", "li", "td", "th", "table", "body", "blockquote"])
+                    }
                     _ => {}
                 }
                 let mut parent = *stack.last().unwrap();
@@ -340,6 +345,21 @@ impl<'d, 's> NodeRef<'d, 's> {
             }
         }
         None
+    }
+
+    /// Every attribute as (name as written, decoded value).
+    pub fn attrs(&self) -> impl Iterator<Item = (&'s str, Cow<'s, str>)> + 'd {
+        let src: &'s str = self.doc.src;
+        let range = if self.is_element() {
+            let sp = self.n().span;
+            sp.start as usize..(sp.start + sp.len) as usize
+        } else {
+            0..0
+        };
+        self.doc.attrs[range].iter().map(move |a| {
+            (&src[a.name.start as usize..(a.name.start + a.name.len) as usize],
+             decode(&src[a.value.start as usize..(a.value.start + a.value.len) as usize]))
+        })
     }
 
     pub fn children(&self) -> Children<'d, 's> {

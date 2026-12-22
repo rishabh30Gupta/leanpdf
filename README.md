@@ -31,10 +31,13 @@ import leanpdf
 pdf_bytes = leanpdf.html_to_pdf(
     html,                                   # str: the rendered document
     zoom=0.4,                               # CSS px scale, like wkhtmltopdf --zoom
-    images={"logo.png": open("logo.png", "rb").read()},   # optional; <img src> -> PNG bytes
+    images={"logo.png": open("logo.png", "rb").read()},   # optional; <img src> -> PNG or JPEG bytes
     compression=3,                          # zlib level for page content, 0-10
     font=None, bold_font=None,              # optional TrueType bytes (both or neither): any script they cover
     pixel_snap=False,                       # True: lay out like wkhtmltopdf (see below)
+    page_size="A4",                         # A3, A4, A5, Letter, Legal or Tabloid
+    landscape=False,
+    margin_mm=None,                         # page margin on every side; default 10 mm
 )
 ```
 
@@ -49,7 +52,9 @@ let pdf: Vec<u8> = leanpdf::render(&html, &leanpdf::Options::default())?;   // R
 
 ```bash
 leanpdf examples/invoice.html invoice.pdf --zoom 0.6 --image logo.png=path/to/logo.png
+leanpdf examples/statement.html statement.pdf --zoom 0.75 --page-size Letter
 leanpdf in.html out.pdf --zoom 0.4 --font DejaVuSans.ttf DejaVuSans-Bold.ttf --pixel-snap
+leanpdf --help
 ```
 
 ## Replacing wkhtmltopdf
@@ -86,16 +91,26 @@ irregular points that follow no rule in the HTML, so rows can drift slightly ove
   - comments, entities and unquoted attributes.
 - **CSS:** inline `style`, `<style>` blocks with tag, `.class`, `#id`, descendant and `:first-child` /
   `:last-child` selectors. Properties:
-  - `display` (block, inline, flex row, table parts, none)
-  - `width` and `height` (px, %, em, pt, mm)
+  - `display` (block, inline, flex row, table parts, list-item, none)
+  - `width` and `height` (px, %, em, rem, pt, mm)
   - `margin` (including negative and `auto` centering), with margin collapsing like a browser
   - `float: left|right` and `overflow` start a new block formatting context (the float itself is laid out as a block)
   - `padding`
-  - `border` and `border-*` (on or off, 1px)
-  - `text-align`, `font-weight`, `font-size`
-  - `page-break-inside: avoid`
+  - `border`, `border-*`, `border-width`, `border-color` (solid lines of any width and colour)
+  - `color`, `background` and `background-color` (hex, `rgb()`, `rgba()` and named colours)
+  - `text-align`, `font-weight`, `font-size`, `line-height`, `text-transform`, `text-decoration: underline`,
+    `white-space: nowrap`, `vertical-align` (top, middle, bottom) in table cells
+  - `list-style-type` (disc, decimal, alpha, roman, none)
+  - `page-break-before`, `page-break-after` and `page-break-inside: avoid` (and their `break-*` names)
+- **HTML attributes:** `bgcolor`, `valign`, `align`, `width`, a table's `border` and `cellpadding`,
+  `<font color>`, `<ol start>` and `<li value>`.
 - **Tables:** automatic column widths like a browser (min- and max-content, explicit widths, also on cells with a
-  `colspan`), vertical centering and collapsed borders. Page breaks fall between rows, and a row is never split.
+  `colspan`), `colspan` and `rowspan`, vertical alignment and collapsed borders. Page breaks fall between rows; a
+  `<thead>` is repeated at the top of every page the table continues on. A row taller than a page is split
+  between lines of text, so nothing is lost.
+- **Lists:** `<ul>` and `<ol>` with markers and the usual indent.
+- **Links:** `<a href>` to `http:`, `https:` or `mailto:` becomes a clickable link in the PDF.
+- **Document title:** `<title>` becomes the PDF's title.
 - **Text:**
   - By default, Helvetica and Helvetica-Bold, the PDF built-in fonts, so nothing is embedded and files stay small.
     These are limited to Windows-1252 characters (Latin-1 plus €, curly quotes and dashes); anything else prints as `?`.
@@ -103,14 +118,16 @@ irregular points that follow no rule in the HTML, so rows can drift slightly ove
     so the text can be copied and searched. Any script the font covers works; there is no complex shaping
     (Arabic joining, Indic reordering).
   - Lines break at spaces and after a hyphen between letters or digits.
-- **Images:** PNG, passed in by the caller.
+- **Images:** PNG and JPEG, passed in by the caller.
+- **Pages:** A3, A4, A5, Letter, Legal or Tabloid, portrait or landscape, any margin.
 
 ## What it does not do (yet)
 
 - No JavaScript, no external stylesheets, and no web fonts.
-- No `float` text wrapping (floats are laid out as blocks), no `position`, no grid, no background colours and no
-  rounded corners.
-- No `rowspan`.
+- No `float` text wrapping (floats are laid out as blocks), no `position`, no grid, no rounded corners, no dashed
+  or dotted borders, and no background images.
+- No italic (the built-in fonts and the font options are a regular and a bold face).
+- No `@page` rules, page headers or footers, or page numbers.
 - No complex text shaping, no right-to-left text, and no font fallback (a character the font lacks is drawn as
   its missing-glyph box).
 
