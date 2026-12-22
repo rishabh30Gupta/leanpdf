@@ -13,17 +13,19 @@ JavaScript.
 
 ## Why
 
-Synthetic documents from the reproducible benchmark in [`bench/`](bench/). Each run was in its own container
-limited to 2 CPUs. Peak memory is the whole container, Python and the generated HTML included.
+Synthetic documents from the reproducible benchmark in [`bench/`](bench/): the median of three runs, each renderer
+in its own container limited to 2 CPUs. Peak memory is the whole container, Python and the generated HTML
+included.
 
-| Document | leanpdf | wkhtmltopdf | Chromium (Playwright) | PlutoPrint | WeasyPrint |
-|---|---|---|---|---|---|
-| 8,000 boxed items, 1,144 pages | **0.27 s, 32 MB** | 5.9 s, 328 MB | 4.1 s, 1,218 MB | 3.0 s, 340 MB | |
-| 10,000-row table, about 200 pages | **0.13 s, 27 MB** | 5.3 s, 161 MB | 2.6 s, 1,632 MB | 1.7 s, 202 MB | 40.9 s, 1,420 MB |
-| 50,000-row table, about 1,000 pages | **0.68 s, 83 MB** | 76.5 s, 717 MB | failed ("Printing failed") | 13.3 s, 983 MB | |
+| Document | leanpdf | Chromium (Playwright) | PlutoPrint | wkhtmltopdf |
+|---|---|---|---|---|
+| Report, 2,000 sections, 637 pages | **0.31 s, 24 MB** | 4.6 s, 743 MB | 4.7 s, 181 MB | 8.3 s, 191 MB |
+| 10,000-row table, about 200 pages | **0.37 s, 27 MB** | 4.8 s, 1,633 MB | 2.5 s, 203 MB | 10.2 s, 162 MB |
+| 8,000 boxed items, 1,144 pages | **0.44 s, 33 MB** | 7.0 s, 1,205 MB | 6.5 s, 340 MB | 13.3 s, 329 MB |
 
-leanpdf, Chromium and wkhtmltopdf produce the same page count on the boxed-items document. See
-[`bench/README.md`](bench/README.md) for versions, method, layout agreement and how to run it yourself.
+On a 50,000-row table (about 1,000 pages) leanpdf took 0.68 s and 83 MB, PlutoPrint 25 s and wkhtmltopdf 154 s;
+Chromium failed to print it. leanpdf and Chromium give the same page count on every document above. See
+[`bench/README.md`](bench/README.md) for WeasyPrint and xhtml2pdf, versions, method and how to run it yourself.
 
 ## Use from Python
 

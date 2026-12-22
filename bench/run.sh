@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs every renderer on both document shapes, each in its own container limited to 2 CPUs.
+# Runs every renderer on all three document shapes, each in its own container limited to 2 CPUs.
 # Usage (from the repository root): bench/run.sh   -> bench/results.jsonl
 set -u
 cd "$(dirname "$0")/.."
@@ -17,3 +17,5 @@ r statement xhtml2pdf 1000
 for n in 1000 8000; do for e in leanpdf wkhtmltopdf chromium plutoprint; do r itemised $e $n; done; done
 r itemised weasyprint 1000
 r itemised xhtml2pdf 1000
+for n in 200 2000; do for e in leanpdf wkhtmltopdf chromium plutoprint weasyprint; do r report $e $n; done; done
+r report xhtml2pdf 200
