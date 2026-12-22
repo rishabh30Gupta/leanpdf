@@ -20,8 +20,9 @@ classifiers = [
 dynamic = ["version"]
 
 [project.urls]
-Repository = "https://github.com/leanpdf/leanpdf"
-Security = "https://github.com/leanpdf/leanpdf/security/policy"
+Homepage = "https://rishabh30gupta.github.io/leanpdf/"
+Repository = "https://github.com/rishabh30Gupta/leanpdf"
+Security = "https://github.com/rishabh30Gupta/leanpdf/security/policy"
 
 [tool.maturin]
 features = ["python"]

@@ -1,6 +1,7 @@
 # leanpdf
 
 A small, fast, low-memory HTML-to-PDF renderer written in Rust, with a Python binding.
+Website: <https://rishabh30gupta.github.io/leanpdf/>
 
 It turns HTML documents into PDF without a browser: reports, statements, invoices, letters, receipts, tickets,
 certificates, data exports, anything you would otherwise print from a template through Chromium or wkhtmltopdf.

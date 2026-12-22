@@ -291,7 +291,7 @@ footer .brand { font-size: 15px; margin-right: auto; }
       <a href="#reference">Reference</a>
     </nav>
     <div class="nav-end">
-      <a class="btn btn-secondary btn-small btn-gh" href="https://github.com/leanpdf/leanpdf">
+      <a class="btn btn-secondary btn-small btn-gh" href="https://github.com/rishabh30Gupta/leanpdf">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65S8.93 17.38 9 18v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
         Source
       </a>
@@ -355,14 +355,14 @@ pdf = leanpdf.html_to_pdf(
 )
 open(<span class="s">"report.pdf"</span>, <span class="s">"wb"</span>).write(pdf)</code></pre></div>
 <div class="code"><button class="copy">Copy</button><pre><code><span class="c"># build and install the wheel (abi3: one wheel for Python 3.10 and later)</span>
-git clone https://github.com/leanpdf/leanpdf
+git clone https://github.com/rishabh30Gupta/leanpdf
 cd leanpdf
 pip install maturin
 maturin build --release
 pip install target/wheels/leanpdf-*.whl</code></pre></div>
           </div>
           <div class="panel" role="tabpanel" id="p-rs" aria-labelledby="t-rs" hidden>
-<div class="code"><button class="copy">Copy</button><pre><code><span class="c">// Cargo.toml: leanpdf = { git = "https://github.com/leanpdf/leanpdf" }</span>
+<div class="code"><button class="copy">Copy</button><pre><code><span class="c">// Cargo.toml: leanpdf = { git = "https://github.com/rishabh30Gupta/leanpdf" }</span>
 <span class="k">use</span> leanpdf::{render, Options};
 
 <span class="k">let</span> html = std::fs::read_to_string(<span class="s">"report.html"</span>)?;
@@ -374,7 +374,7 @@ opts.images.insert(<span class="s">"logo.png"</span>.into(), std::fs::read(<span
 std::fs::write(<span class="s">"report.pdf"</span>, pdf)?;</code></pre></div>
           </div>
           <div class="panel" role="tabpanel" id="p-cli" aria-labelledby="t-cli" hidden>
-<div class="code"><button class="copy">Copy</button><pre><code>cargo install --git https://github.com/leanpdf/leanpdf
+<div class="code"><button class="copy">Copy</button><pre><code>cargo install --git https://github.com/rishabh30Gupta/leanpdf
 
 leanpdf report.html report.pdf
 leanpdf invoice.html invoice.pdf --image logo.png=assets/logo.png
@@ -434,7 +434,7 @@ pdf = leanpdf.html_to_pdf(html, zoom=<span class="k">0.4</span>,
             </table>
           </div>
         </details>
-        <p class="bench-note">leanpdf and Chromium produce the same page count on every document Chromium could print. Versions, method and the script to run it yourself are in <a href="https://github.com/leanpdf/leanpdf/tree/main/bench">bench/</a>.</p>
+        <p class="bench-note">leanpdf and Chromium produce the same page count on every document Chromium could print. Versions, method and the script to run it yourself are in <a href="https://github.com/rishabh30Gupta/leanpdf/tree/main/bench">bench/</a>.</p>
       </div>
     </div>
   </section>
@@ -541,7 +541,7 @@ pdf = leanpdf.html_to_pdf(html, zoom=<span class="k">0.4</span>,
         <div><h3>Limits on everything</h3><p>Input size, pages, image size, nesting depth, columns, rowspan, style rules, lengths and font size are all capped.</p></div>
         <div><h3>Safe links</h3><p>Only <code>http</code>, <code>https</code> and <code>mailto</code> links become clickable, so a document cannot make a viewer run script or open a local file.</p></div>
         <div><h3>Checked on every change</h3><p>Tests on Linux, macOS and Windows; dependency advisories daily with cargo-audit, cargo-deny and OSV-Scanner; secret and workflow scans; a weekly fuzzing run.</p></div>
-        <div><h3>Reporting a problem</h3><p>Use the private vulnerability report on the repository's Security tab. The threat model and every limit are in <a href="https://github.com/leanpdf/leanpdf/blob/main/SECURITY.md">SECURITY.md</a>.</p></div>
+        <div><h3>Reporting a problem</h3><p>Use the private vulnerability report on the repository's Security tab. The threat model and every limit are in <a href="https://github.com/rishabh30Gupta/leanpdf/blob/main/SECURITY.md">SECURITY.md</a>.</p></div>
       </div>
     </div>
   </section>
@@ -609,8 +609,8 @@ pdf = leanpdf.html_to_pdf(html, zoom=<span class="k">0.4</span>,
       leanpdf
     </a>
     <span>MIT or Apache-2.0</span>
-    <a href="https://github.com/leanpdf/leanpdf">Source</a>
-    <a href="https://github.com/leanpdf/leanpdf/blob/main/SECURITY.md">Security policy</a>
+    <a href="https://github.com/rishabh30Gupta/leanpdf">Source</a>
+    <a href="https://github.com/rishabh30Gupta/leanpdf/blob/main/SECURITY.md">Security policy</a>
   </div>
 </footer>
 
