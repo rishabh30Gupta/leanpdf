@@ -5,7 +5,7 @@ use std::time::Instant;
 const USAGE: &str = "usage: leanpdf IN.html OUT.pdf [options]
 
 options:
-  --zoom N               CSS px scale, like wkhtmltopdf --zoom (default 0.4)
+  --zoom N               scale from CSS px; 1 prints like a browser at 100% (default 1)
   --page-size NAME       A3, A4, A5, Letter, Legal or Tabloid (default A4)
   --landscape            turn the page sideways
   --margin-mm N          page margin on every side (default 10)

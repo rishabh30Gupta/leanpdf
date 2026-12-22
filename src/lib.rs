@@ -1,7 +1,7 @@
-//! leanpdf: a small, fast, low-memory HTML-to-PDF renderer for table-heavy documents.
+//! leanpdf: a small, fast, low-memory HTML-to-PDF renderer that needs no browser.
 //!
-//! It supports the subset of HTML and CSS that generated documents (invoices, reports, statements) typically
-//! use: blocks, inline text, lists, tables with colspan, rowspan, borders and repeated headers, a flex row,
+//! It lays out the HTML and CSS that printed documents (reports, statements, invoices, letters) use, the way a
+//! browser would: blocks, inline text, lists, tables with colspan, rowspan, borders and repeated headers, a flex row,
 //! margins, padding, widths, colours and backgrounds, page breaks, links, and PNG or JPEG images passed in by the
 //! caller. It never fetches anything over the network: an <img> whose src is not in `Options::images` is left
 //! blank.
@@ -50,7 +50,7 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 pub struct Options {
-    /// Like wkhtmltopdf's --zoom: CSS px are scaled by this much.
+    /// CSS px are scaled by this much: 1 prints like a browser at 100% (1 px = 0.75 pt), like wkhtmltopdf's --zoom.
     pub zoom: f32,
     /// Page size and margin in PDF points (A4, 10 mm by default).
     pub page_width: f32,
@@ -76,7 +76,7 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Options {
-            zoom: 0.4,
+            zoom: 1.0,
             page_width: 595.28,
             page_height: 841.89,
             margin: 28.35,
@@ -293,11 +293,11 @@ mod python {
     use pyo3::types::{PyBytes, PyString};
     use std::collections::HashMap;
 
-    /// html_to_pdf(html, zoom=0.4, images=None, compression=3, font=None, bold_font=None, pixel_snap=False,
+    /// html_to_pdf(html, zoom=1.0, images=None, compression=3, font=None, bold_font=None, pixel_snap=False,
     ///             page_size="A4", landscape=False, margin_mm=None) -> bytes;
     /// raises ValueError when the document, fonts or options are out of bounds
     #[pyfunction]
-    #[pyo3(signature = (html, zoom=0.4, images=None, compression=3, font=None, bold_font=None, pixel_snap=false,
+    #[pyo3(signature = (html, zoom=1.0, images=None, compression=3, font=None, bold_font=None, pixel_snap=false,
                         page_size="A4", landscape=false, margin_mm=None))]
     #[allow(clippy::too_many_arguments)]
     fn html_to_pdf<'py>(
