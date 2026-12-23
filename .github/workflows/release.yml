@@ -80,7 +80,7 @@ jobs:
           TARGET: ${{ matrix.target }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
-          cargo build --locked --release --target "$TARGET" --bin leanpdf --bin leanpdf-server
+          cargo build --locked --release --workspace --target "$TARGET" --bin leanpdf --bin leanpdf-server
           name="leanpdf-$VERSION-$TARGET"
           mkdir -p "$name" dist
           ext=""; [[ "$TARGET" == *windows* ]] && ext=".exe"
