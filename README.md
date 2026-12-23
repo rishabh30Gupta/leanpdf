@@ -36,13 +36,13 @@ certificates and data exports. It lays out HTML and CSS the way a browser would 
 printed documents use, without Chromium, WebKit or any other browser engine. It never touches the network or the
 file system, so it is safe to run on documents that contain untrusted text.
 
-| | |
-|---|---|
-| **About 15 times faster** | than headless Chromium on a 637-page report: 0.31 s against 4.56 s |
-| **About 30 times less memory** | 24 MB against Chromium's 743 MB on the same report |
-| **Pages match Chromium** | the same page count on every benchmark document Chromium could print |
-| **A 1.8 MB container** | static binary on distroless, non-root, signed, with an SBOM and provenance |
-| **Safe on hostile input** | no `unsafe` code, no network or file access, limits on size, pages, time and memory, fuzzed in CI |
+<table>
+  <tr><td><b>About 15 times faster</b></td><td>than headless Chromium on a 637-page report: 0.31 s against 4.56 s</td></tr>
+  <tr><td><b>About 30 times less memory</b></td><td>24 MB against Chromium's 743 MB on the same report</td></tr>
+  <tr><td><b>Pages match Chromium</b></td><td>the same page count on every benchmark document Chromium could print</td></tr>
+  <tr><td><b>A 1.8 MB container</b></td><td>static binary on distroless, non-root, signed, with an SBOM and provenance</td></tr>
+  <tr><td><b>Safe on hostile input</b></td><td>no <code>unsafe</code> code, no network or file access, limits on size, pages, time and memory, fuzzed in CI</td></tr>
+</table>
 
 ## Quick start
 
