@@ -1,6 +1,6 @@
 [package]
 name = "leanpdf"
-version = "0.1.0"
+version.workspace = true
 edition = "2021"
 rust-version = "1.88"
 description = "A small, fast, low-memory HTML-to-PDF renderer that needs no browser: reports, invoices, statements, letters and other documents"
@@ -10,6 +10,15 @@ homepage = "https://rishabh30gupta.github.io/leanpdf/"
 readme = "README.md"
 keywords = ["pdf", "html", "html-to-pdf", "css", "renderer"]
 categories = ["text-processing", "rendering"]
+# what goes into the crates.io package: the library and CLI, not the site, benchmarks or server
+include = ["/src", "/tests", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE", "/Cargo.toml"]
+
+[workspace]
+members = [".", "server"]
+
+# one version for the library, CLI, server and Python package; a release tag vX.Y.Z must match it
+[workspace.package]
+version = "0.1.0"
 
 [lib]
 name = "leanpdf"

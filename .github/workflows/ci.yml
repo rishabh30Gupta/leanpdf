@@ -28,7 +28,7 @@ jobs:
       - name: Toolchain
         run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       - name: Clippy (library and command line)
-        run: cargo clippy --locked --release --all-targets -- -D warnings
+        run: cargo clippy --locked --release --workspace --all-targets -- -D warnings
       - name: Clippy (with the Python binding)
         run: cargo clippy --locked --release --all-targets --features python -- -D warnings
         env:
@@ -52,7 +52,7 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-dejavu-core
       - name: Tests
-        run: cargo test --locked --release
+        run: cargo test --locked --release --workspace
 
   msrv:
     name: Minimum Rust version
@@ -67,7 +67,7 @@ jobs:
           msrv=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
           rustup toolchain install "$msrv" --profile minimal && rustup default "$msrv"
       - name: Tests
-        run: cargo test --locked --release
+        run: cargo test --locked --release --workspace
 
   python:
     name: Python wheel
