@@ -1,5 +1,6 @@
 //! leanpdf-server: an HTTP service around leanpdf.
 //!
+//!   GET  /         a demo page: edit HTML, render it, see the PDF, and the endpoint list
 //!   POST /render   HTML in the body, options in the query string; returns application/pdf
 //!   GET  /healthz  liveness: the process is up
 //!   GET  /readyz   readiness: 503 while shutting down
@@ -43,6 +44,7 @@ impl AppState {
 pub fn app(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/render", post(render))
+        .route("/", get(demo))
         .route("/healthz", get(|| async { "ok\n" }))
         .route("/readyz", get(readyz))
         .route("/metrics", get(metrics))
@@ -127,6 +129,23 @@ async fn stop_signal() {
     #[cfg(not(unix))]
     let term = std::future::pending::<()>();
     tokio::select! { _ = ctrl_c => {}, _ = term => {} }
+}
+
+/// The demo page, built into the binary. Self-contained: no external fonts, scripts or requests.
+async fn demo() -> Response {
+    let mut r = include_str!("demo.html").into_response();
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; \
+             frame-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        ),
+    );
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    r
 }
 
 async fn readyz(State(state): State<Arc<AppState>>) -> Response {
@@ -244,6 +263,7 @@ async fn observe(State(state): State<Arc<AppState>>, req: Request, next: Next) -
     let start = Instant::now();
     let (method, path) = (req.method().clone(), req.uri().path().to_string());
     let route = match path.as_str() {
+        "/" => "/",
         "/render" => "/render",
         "/healthz" => "/healthz",
         "/readyz" => "/readyz",
@@ -254,6 +274,7 @@ async fn observe(State(state): State<Arc<AppState>>, req: Request, next: Next) -
     let response = next.run(req).await;
     let code = response.status().as_u16();
     state.metrics.request(route, code);
+    // the demo page polls /readyz every 5 s, so probes and scrapes stay out of the log
     let probe = method == Method::GET && matches!(route, "/healthz" | "/readyz" | "/metrics");
     if !probe {
         log(
@@ -376,6 +397,19 @@ mod tests {
         assert!(text.contains("leanpdf_http_requests_total{route=\"/render\",code=\"200\"} 1"));
         state.ready.store(false, Ordering::SeqCst);
         assert_eq!(call(app(state), "GET", "/readyz", "").await.0, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn demo_page() {
+        let req = Request::builder().uri("/").body(Body::empty()).unwrap();
+        let res = app(AppState::new(test_config(&[]))).oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.headers()[header::CONTENT_TYPE], "text/html; charset=utf-8");
+        assert!(res.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().contains("frame-ancestors 'none'"));
+        let body = String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+        assert!(body.contains("POST /render") && body.contains("fetch(\"/render?\""));
+        // nothing is loaded from elsewhere
+        assert!(!body.contains("src=\"http") && !body.contains("<link"));
     }
 
     #[test]

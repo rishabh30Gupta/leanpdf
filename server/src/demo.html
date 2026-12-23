@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>leanpdf-server</title>
+<style>
+:root {
+  --bg: #f7f4ee;
+  --card: #fdfbf7;
+  --raised: #efe9df;
+  --line: rgba(31, 27, 22, 0.09);
+  --line-strong: rgba(31, 27, 22, 0.16);
+  --text: #1f1b16;
+  --text-2: #5e554a;
+  --muted: #776e62;
+  --ink: #0b3d2e;
+  --ink-2: #14573f;
+  --ink-soft: #e3ece6;
+  --bad: #9a3324;
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--text); font: 400 15px/1.5 var(--sans); }
+code, pre, .mono { font-family: var(--mono); }
+a { color: var(--ink-2); }
+
+.wrap { max-width: 1440px; margin: 0 auto; padding: 0 32px; }
+header { border-bottom: 1px solid var(--line); }
+header .wrap { display: flex; align-items: center; gap: 16px; height: 56px; }
+.brand { font-weight: 600; font-size: 16px; }
+.brand span { font-weight: 400; color: var(--muted); }
+.status { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
+.dot { width: 8px; height: 8px; border-radius: 4px; background: var(--muted); }
+.dot.up { background: #2f7d4f; }
+.dot.down { background: var(--bad); }
+header a { font-size: 13px; color: var(--text-2); text-decoration: none; }
+header a:hover { color: var(--text); }
+
+.intro { padding: 32px 0 24px; }
+h1 { margin: 0 0 8px; font-size: 28px; line-height: 1.2; font-weight: 500; letter-spacing: -0.01em; }
+.intro p { margin: 0; color: var(--text-2); max-width: 64ch; }
+
+.work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; padding-bottom: 40px; }
+.panel { background: var(--card); border: 1px solid var(--line-strong); border-radius: 14px; display: flex; flex-direction: column; min-height: 640px; overflow: hidden; }
+.panel-head { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--text-2); }
+.panel-head strong { font-weight: 500; color: var(--text); }
+.panel-head .right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+
+textarea { flex: 1; width: 100%; resize: none; border: 0; padding: 16px; background: transparent; color: var(--text);
+  font: 13px/1.6 var(--mono); tab-size: 2; outline: none; }
+.options { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 12px 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--text-2); }
+.options label { display: flex; align-items: center; gap: 8px; }
+select, input[type=number] { font: 13px var(--sans); color: var(--text); background: var(--bg); border: 1px solid var(--line-strong); border-radius: 8px; height: 32px; padding: 0 8px; }
+input[type=number] { width: 64px; }
+input[type=checkbox] { accent-color: var(--ink); width: 16px; height: 16px; margin: 0; }
+select:focus-visible, input:focus-visible, button:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid var(--ink-2); outline-offset: 2px; }
+.go { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; background: var(--bg); }
+button { font: 500 14px var(--sans); height: 36px; padding: 0 16px; border-radius: 10px; border: 0; background: var(--ink); color: #fff; cursor: pointer;
+  transition: background-color 150ms var(--ease), transform 150ms var(--ease); }
+button:hover { background: var(--ink-2); }
+button:active { transform: scale(0.98); }
+button[disabled] { opacity: 0.6; cursor: progress; }
+
+.preview { flex: 1; position: relative; background: var(--raised); }
+.preview iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; padding: 24px; text-align: center; }
+.error { color: var(--bad); }
+.meta { font: 12px var(--mono); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.dl { font-size: 13px; }
+.dl[hidden] { display: none; }
+
+section.ref { padding: 8px 0 56px; }
+h2 { font-size: 18px; font-weight: 500; margin: 0 0 12px; }
+table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line-strong); border-radius: 14px; overflow: hidden; font-size: 14px; }
+th, td { text-align: left; padding: 10px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 500; color: var(--text-2); font-size: 13px; background: var(--raised); }
+tr:last-child td { border-bottom: 0; }
+td:first-child { white-space: nowrap; font: 13px var(--mono); }
+.curl { margin-top: 16px; background: var(--text); color: #efe9df; border-radius: 12px; padding: 16px; font: 13px/1.6 var(--mono); overflow-x: auto; }
+.curl .c { color: #a89e90; }
+
+@media (max-width: 960px) {
+  .wrap { padding: 0 16px; }
+  .work { grid-template-columns: 1fr; }
+  .panel { min-height: 420px; }
+  h1 { font-size: 24px; }
+  header .links { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="brand">leanpdf-server <span id="version"></span></div>
+    <div class="status" aria-live="polite"><span class="dot" id="dot"></span><span id="state">checking</span></div>
+    <span class="links"><a href="/metrics">Metrics</a> · <a href="/healthz">Health</a> · <a href="https://github.com/rishabh30Gupta/leanpdf/tree/main/server">Docs</a></span>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="intro">
+    <h1>HTML in, PDF out</h1>
+    <p>Edit the HTML and render it with this server's <code>POST /render</code>. The same request works from any language or from curl, shown below.</p>
+  </div>
+
+  <div class="work">
+    <div class="panel">
+      <div class="panel-head"><strong>HTML</strong><span class="right meta" id="chars"></span></div>
+      <textarea id="html" spellcheck="false" aria-label="HTML to render"></textarea>
+      <div class="options">
+        <label>Page
+          <select id="page_size">
+            <option>A4</option><option>Letter</option><option>Legal</option><option>A5</option><option>A3</option><option>Tabloid</option>
+          </select>
+        </label>
+        <label><input type="checkbox" id="landscape"> Landscape</label>
+        <label>Margin <input type="number" id="margin_mm" value="10" min="0" max="50" step="1"> mm</label>
+        <span class="go"><kbd id="key">Ctrl</kbd><kbd>Enter</kbd><button id="render" type="button">Render</button></span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><strong>PDF</strong>
+        <span class="right"><span class="meta" id="result"></span><a class="dl" id="download" download="leanpdf.pdf" hidden>Download</a></span>
+      </div>
+      <div class="preview">
+        <div class="empty" id="empty">Rendering…</div>
+        <iframe id="pdf" title="Rendered PDF" hidden></iframe>
+      </div>
+    </div>
+  </div>
+
+  <section class="ref">
+    <h2>Endpoints</h2>
+    <table>
+      <thead><tr><th>Request</th><th>Returns</th></tr></thead>
+      <tbody>
+        <tr><td>POST /render</td><td>The PDF of the HTML in the body. Options in the query string: <code>page_size</code>, <code>landscape</code>, <code>margin_mm</code>, <code>zoom</code>, <code>compression</code>, <code>pixel_snap</code>.</td></tr>
+        <tr><td>GET /healthz</td><td>Liveness: <code>ok</code> while the process is up</td></tr>
+        <tr><td>GET /readyz</td><td>Readiness: <code>ready</code>, or 503 once shutdown has started</td></tr>
+        <tr><td>GET /metrics</td><td>Prometheus metrics: requests, render time, in-flight renders, memory</td></tr>
+        <tr><td>GET /version</td><td>The version, as JSON</td></tr>
+      </tbody>
+    </table>
+    <pre class="curl"><span class="c"># the request this page sends</span>
+<span id="curl">curl --data-binary @report.html 'http://localhost:8080/render?page_size=A4' -o report.pdf</span></pre>
+  </section>
+</main>
+
+<script>
+const SAMPLE = `<!doctype html>
+<html>
+<head>
+<title>Account statement, December 2026</title>
+<style>
+  body { font-family: Helvetica, Arial, sans-serif; color: #1f1b16; font-size: 12px; line-height: 1.45; }
+  .band { display: flex; background: #0b3d2e; color: #ffffff; padding: 14px 18px; margin-bottom: 18px; }
+  .band .co { width: 60%; font-size: 17px; font-weight: bold; }
+  .band .co span { display: block; font-size: 10px; font-weight: normal; color: #cfe0d6; }
+  .band .doc { width: 40%; text-align: right; font-size: 10px; color: #cfe0d6; }
+  .band .doc b { display: block; font-size: 15px; color: #ffffff; }
+  h2 { font-size: 13px; margin: 18px 0 8px; padding-bottom: 4px; border-bottom: 2px solid #0b3d2e; }
+  .kpis { display: flex; gap: 10px; }
+  .kpi { width: 21%; background: #f3efe7; border-left: 3px solid #0b3d2e; padding: 8px 10px; font-size: 10px; color: #5e554a; }
+  .kpi b { display: block; font-size: 15px; color: #1f1b16; margin-top: 2px; }
+  .kpi.up { border-left-color: #2f7d4f; }
+  .kpi.down { border-left-color: #9a3324; }
+  table { width: 100%; border-collapse: collapse; }
+  th { background: #e3ece6; color: #0b3d2e; text-align: left; padding: 5px 8px; font-size: 10px; text-transform: uppercase; }
+  td { padding: 4px 8px; border-bottom: 1px solid #e6e0d6; vertical-align: top; }
+  td.ref { color: #776e62; font-size: 10px; }
+  .who { display: block; color: #776e62; font-size: 10px; }
+  .n { text-align: right; white-space: nowrap; }
+  .in { color: #2f7d4f; }
+  .out { color: #9a3324; }
+  .total td { font-weight: bold; border-top: 2px solid #1f1b16; border-bottom: 0; }
+  table.cols td { border: 0; padding: 0; }
+  table.cols td.main { width: 56%; padding-right: 18px; }
+  table.cat td { padding: 4px 8px; border-bottom: 1px solid #e6e0d6; }
+  .note { background: #f3efe7; border-left: 3px solid #b08a2e; padding: 10px 12px; margin-top: 12px; }
+  .small { margin-top: 16px; font-size: 9px; color: #776e62; border-top: 1px solid #e6e0d6; padding-top: 8px; }
+</style>
+</head>
+<body>
+  <div class="band">
+    <div class="co">Example Co.<span>Business account 0000-0000 &middot; Sort code 00-00-00</span></div>
+    <div class="doc"><b>Statement</b>1 to 31 December 2026</div>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi">Opening balance<b>$12,400.00</b></div>
+    <div class="kpi up">Money in<b>$12,145.00</b></div>
+    <div class="kpi down">Money out<b>$3,579.65</b></div>
+    <div class="kpi">Closing balance<b>$20,965.35</b></div>
+  </div>
+
+  <h2>Activity</h2>
+  <table>
+    <thead><tr><th>Date</th><th>Reference</th><th>Description</th><th class="n">Amount</th></tr></thead>
+      <tr><td>1 Dec</td><td class="ref">INV-1038</td><td>Payment received<span class="who">Northwind Traders</span></td><td class="n in">+$1,840.00</td></tr>
+      <tr><td>2 Dec</td><td class="ref"></td><td>Cloud hosting<span class="who">Monthly plan</span></td><td class="n out">-$212.40</td></tr>
+      <tr><td>4 Dec</td><td class="ref">INV-1041</td><td>Payment received<span class="who">Blue Harbor Ltd</span></td><td class="n in">+$1,200.00</td></tr>
+      <tr><td>5 Dec</td><td class="ref"></td><td>Software licences<span class="who">12 seats</span></td><td class="n out">-$348.00</td></tr>
+      <tr><td>8 Dec</td><td class="ref">INV-1044</td><td>Payment received<span class="who">Riverside Clinic</span></td><td class="n in">+$2,675.00</td></tr>
+      <tr><td>9 Dec</td><td class="ref"></td><td>Office rent<span class="who">December</span></td><td class="n out">-$1,450.00</td></tr>
+      <tr><td>11 Dec</td><td class="ref">INV-1047</td><td>Payment received<span class="who">Summit Outdoor</span></td><td class="n in">+$960.00</td></tr>
+      <tr><td>12 Dec</td><td class="ref"></td><td>Contractor<span class="who">Design work, 14 h</span></td><td class="n out">-$1,120.00</td></tr>
+      <tr><td>15 Dec</td><td class="ref">INV-1052</td><td>Payment received<span class="who">Northwind Traders</span></td><td class="n in">+$1,950.00</td></tr>
+      <tr><td>16 Dec</td><td class="ref"></td><td>Travel<span class="who">Client visit</span></td><td class="n out">-$286.75</td></tr>
+      <tr><td>18 Dec</td><td class="ref">INV-1055</td><td>Payment received<span class="who">Lakeside Bakery</span></td><td class="n in">+$420.00</td></tr>
+      <tr><td>19 Dec</td><td class="ref"></td><td>Office supplies<span class="who">Paper, toner</span></td><td class="n out">-$150.00</td></tr>
+      <tr><td>22 Dec</td><td class="ref">INV-1058</td><td>Payment received<span class="who">Granite Labs</span></td><td class="n in">+$3,100.00</td></tr>
+      <tr><td>23 Dec</td><td class="ref"></td><td>Bank fees<span class="who">Monthly</span></td><td class="n out">-$12.50</td></tr>
+    <tr class="total"><td></td><td></td><td>Net change this month</td><td class="n in">+$8,565.35</td></tr>
+  </table>
+
+  <table class="cols"><tr>
+    <td class="main">
+      <h2>Where the money went</h2>
+      <table class="cat">
+        <thead><tr><th>Category</th><th class="n">Amount</th><th class="n">Share</th></tr></thead>
+      <tr><td>Office rent</td><td class="n">$1,450.00</td><td class="n">40.5%</td></tr>
+      <tr><td>Contractors</td><td class="n">$1,120.00</td><td class="n">31.3%</td></tr>
+      <tr><td>Software and hosting</td><td class="n">$560.40</td><td class="n">15.7%</td></tr>
+      <tr><td>Travel and other</td><td class="n">$449.25</td><td class="n">12.6%</td></tr>
+      </table>
+    </td>
+    <td>
+      <h2>Notes</h2>
+      <ul>
+        <li>Seven invoices were paid, all within terms.</li>
+        <li>Rent is the largest cost at 40% of spending.</li>
+        <li>Balance up 69.1% this month.</li>
+      </ul>
+      <div class="note"><b>Next month:</b> annual software licences renew on 5 January.</div>
+    </td>
+  </tr></table>
+
+  <div class="small">A sample statement for a fictional company, rendered by leanpdf. Edit the HTML on the left and press Render.</div>
+</body>
+</html>`;
+
+const $ = (id) => document.getElementById(id);
+const html = $("html"), button = $("render"), frame = $("pdf"), empty = $("empty");
+let url = null;
+html.value = SAMPLE;
+if (/Mac|iPhone|iPad/.test(navigator.platform)) $("key").textContent = "⌘";
+
+function chars() { $("chars").textContent = new Blob([html.value]).size.toLocaleString() + " bytes"; }
+html.addEventListener("input", chars);
+chars();
+
+function query() {
+  const q = new URLSearchParams({ page_size: $("page_size").value, margin_mm: $("margin_mm").value || "0" });
+  if ($("landscape").checked) q.set("landscape", "true");
+  return q.toString();
+}
+
+async function render() {
+  button.disabled = true;
+  const q = query();
+  $("curl").textContent = `curl --data-binary @report.html '${location.origin}/render?${q}' -o report.pdf`;
+  const start = performance.now();
+  try {
+    const res = await fetch("/render?" + q, { method: "POST", headers: { "Content-Type": "text/html; charset=utf-8" }, body: html.value });
+    const ms = Math.round(performance.now() - start);
+    if (!res.ok) {
+      let msg = res.status + " " + res.statusText;
+      try { msg = res.status + ": " + (await res.json()).error; } catch (_) {}
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    if (url) URL.revokeObjectURL(url);
+    url = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
+    frame.src = url;
+    frame.hidden = false;
+    empty.hidden = true;
+    $("download").href = url;
+    $("download").hidden = false;
+    $("result").textContent = (blob.size / 1024).toFixed(1) + " KB · " + ms + " ms";
+  } catch (e) {
+    frame.hidden = true;
+    empty.hidden = false;
+    empty.innerHTML = "";
+    const p = document.createElement("span");
+    p.className = "error";
+    p.textContent = e.message;
+    empty.appendChild(p);
+    $("result").textContent = "";
+    $("download").hidden = true;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+button.addEventListener("click", render);
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); render(); }
+});
+["page_size", "landscape"].forEach((id) => $(id).addEventListener("change", render));
+
+async function status() {
+  try {
+    const r = await fetch("/readyz", { cache: "no-store" });
+    $("dot").className = "dot " + (r.ok ? "up" : "down");
+    $("state").textContent = r.ok ? "ready" : "shutting down";
+  } catch (_) {
+    $("dot").className = "dot down";
+    $("state").textContent = "unreachable";
+  }
+}
+fetch("/version").then((r) => r.json()).then((v) => { $("version").textContent = v.version; }).catch(() => {});
+status();
+setInterval(status, 5000);
+render();
+</script>
+</body>
+</html>
