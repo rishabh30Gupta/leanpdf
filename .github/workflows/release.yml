@@ -153,6 +153,9 @@ jobs:
   github:
     name: GitHub release
     needs: [version, binaries, wheels, sdist]
+    # GitHub's macOS runners are sometimes unavailable for hours; the release goes ahead without the macOS files
+    # then, but every Linux and Windows file must be there (checked below)
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.sdist.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -164,6 +167,27 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Check every required file is there
+        id: files
+        env:
+          V: ${{ needs.version.outputs.version }}
+        working-directory: dist
+        run: |
+          missing=0
+          for f in "leanpdf-$V-x86_64-unknown-linux-musl.tar.gz" "leanpdf-$V-aarch64-unknown-linux-musl.tar.gz" \
+                   "leanpdf-$V-x86_64-pc-windows-msvc.zip" "leanpdf-$V.tar.gz"; do
+            [ -f "$f" ] || { echo "::error::missing $f"; missing=1; }
+          done
+          for w in "manylinux*x86_64" "manylinux*aarch64" "win_amd64"; do
+            compgen -G "leanpdf-$V-*$w.whl" > /dev/null || { echo "::error::missing the $w wheel"; missing=1; }
+          done
+          [ "$missing" = 0 ] || exit 1
+          if [ -f "leanpdf-$V-aarch64-apple-darwin.tar.gz" ] && compgen -G "leanpdf-$V-*macosx*.whl" > /dev/null; then
+            echo "note=" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::no macOS files in this release: GitHub had no macOS runner"
+            echo "note=macOS files are not in this release yet: GitHub had no macOS runner available when it was built." >> "$GITHUB_OUTPUT"
+          fi
       - name: Checksums
         working-directory: dist
         run: |
@@ -180,7 +204,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
-        run: gh release create "$TAG" --repo "$REPO" --verify-tag --generate-notes --title "leanpdf $TAG" dist/*
+          NOTE: ${{ steps.files.outputs.note }}
+        run: gh release create "$TAG" --repo "$REPO" --verify-tag --generate-notes --notes "$NOTE" --title "leanpdf $TAG" dist/*
       - name: Dry run
         if: needs.version.outputs.publish != 'true'
         run: |
@@ -190,7 +215,7 @@ jobs:
   container:
     name: Container image
     needs: [version, github]
-    if: needs.version.outputs.publish == 'true'
+    if: ${{ !cancelled() && needs.github.result == 'success' && needs.version.outputs.publish == 'true' }}
     permissions:
       contents: read
       packages: write # to push the image to GHCR
@@ -205,7 +230,7 @@ jobs:
   pypi:
     name: Publish to PyPI
     needs: [version, github]
-    if: needs.version.outputs.publish == 'true' && vars.PUBLISH_PYPI == 'true'
+    if: ${{ !cancelled() && needs.github.result == 'success' && needs.version.outputs.publish == 'true' && vars.PUBLISH_PYPI == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment:
@@ -224,7 +249,7 @@ jobs:
   crates:
     name: Publish to crates.io
     needs: [version, github]
-    if: needs.version.outputs.publish == 'true' && vars.PUBLISH_CRATES == 'true'
+    if: ${{ !cancelled() && needs.github.result == 'success' && needs.version.outputs.publish == 'true' && vars.PUBLISH_CRATES == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
