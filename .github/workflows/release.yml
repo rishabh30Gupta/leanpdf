@@ -1,0 +1,247 @@
+name: Release
+
+# Pushing a tag vX.Y.Z (matching the version in Cargo.toml) makes a release:
+#   - command-line and server binaries for Linux (x86_64, arm64, static musl), macOS (arm64) and Windows (x86_64)
+#   - Python wheels (manylinux x86_64 and aarch64, macOS arm64, Windows x86_64) and the source distribution
+#   - SHA256SUMS and signed build provenance for every file
+#   - a GitHub release with notes generated from the merged pull requests
+#   - the multi-arch container image, tagged X.Y.Z, X.Y and latest, signed with cosign
+#   - PyPI and crates.io, each only when its repository variable (PUBLISH_PYPI, PUBLISH_CRATES) is "true",
+#     through trusted publishing: no stored tokens
+#
+# Run it by hand (Actions > Release > Run workflow) for a dry run: everything is built, nothing is published.
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Check the version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: v
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "Cargo.toml version: $version"
+          if [ "$REF_TYPE" = tag ]; then
+            [ "$REF_NAME" = "v$version" ] || { echo "::error::tag $REF_NAME does not match Cargo.toml version $version"; exit 1; }
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  binaries:
+    name: Binaries (${{ matrix.target }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, runner: ubuntu-24.04 }
+          - { target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm }
+          - { target: aarch64-apple-darwin, runner: macos-15 }
+          - { target: x86_64-pc-windows-msvc, runner: windows-2025 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          rustup toolchain install stable --profile minimal --target "$TARGET" && rustup default stable
+          if [[ "$TARGET" == *musl ]]; then sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools; fi
+      - name: Build and package
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          cargo build --locked --release --target "$TARGET" --bin leanpdf --bin leanpdf-server
+          name="leanpdf-$VERSION-$TARGET"
+          mkdir -p "$name" dist
+          ext=""; [[ "$TARGET" == *windows* ]] && ext=".exe"
+          cp "target/$TARGET/release/leanpdf$ext" "target/$TARGET/release/leanpdf-server$ext" README.md LICENSE-MIT LICENSE-APACHE "$name/"
+          if [[ "$TARGET" == *windows* ]]; then
+            7z a -bso0 "dist/$name.zip" "$name"
+          else
+            tar czf "dist/$name.tar.gz" "$name"
+          fi
+          "$name/leanpdf$ext" --version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bin-${{ matrix.target }}
+          path: dist/*
+          retention-days: 7
+
+  wheels:
+    name: Wheel (${{ matrix.name }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: manylinux x86_64, runner: ubuntu-24.04, target: x86_64, manylinux: "2_28" }
+          - { name: manylinux aarch64, runner: ubuntu-24.04-arm, target: aarch64, manylinux: "2_28" }
+          - { name: macOS arm64, runner: macos-15, target: aarch64, manylinux: "" }
+          - { name: Windows x86_64, runner: windows-2025, target: x64, manylinux: "" }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          command: build
+          target: ${{ matrix.target }}
+          args: --release --locked --out dist
+          manylinux: ${{ matrix.manylinux || 'auto' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheel-${{ matrix.runner }}-${{ matrix.target }}
+          path: dist/*.whl
+          retention-days: 7
+
+  sdist:
+    name: Source distribution
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          command: sdist
+          args: --out dist
+      - name: Check the crate packages
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          cargo package --locked -p leanpdf --list
+          cargo package --locked -p leanpdf
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sdist
+          path: dist/*.tar.gz
+          retention-days: 7
+
+  github:
+    name: GitHub release
+    needs: [version, binaries, wheels, sdist]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # to create the release and upload its files
+      id-token: write # to sign the provenance attestation
+      attestations: write # to store the provenance attestation
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+      - name: Attest build provenance
+        if: needs.version.outputs.publish == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+      - name: Create the release
+        if: needs.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: gh release create "$TAG" --repo "$REPO" --verify-tag --generate-notes --title "leanpdf $TAG" dist/*
+      - name: Dry run
+        if: needs.version.outputs.publish != 'true'
+        run: |
+          echo "Dry run: these files would be released"
+          ls -l dist
+
+  container:
+    name: Container image
+    needs: [version, github]
+    if: needs.version.outputs.publish == 'true'
+    permissions:
+      contents: read
+      packages: write # to push the image to GHCR
+      id-token: write # for cosign's keyless signature and the provenance attestation
+      attestations: write # to store the provenance attestation
+      security-events: write # to upload the Trivy scan to code scanning
+    # the newer $/ form is not understood by actionlint yet
+    uses: ./.github/workflows/container.yml # zizmor: ignore[self-repository]
+    with:
+      version: ${{ needs.version.outputs.version }}
+
+  pypi:
+    name: Publish to PyPI
+    needs: [version, github]
+    if: needs.version.outputs.publish == 'true' && vars.PUBLISH_PYPI == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/leanpdf/
+    permissions:
+      id-token: write # for PyPI trusted publishing
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{wheel-*,sdist}"
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  crates:
+    name: Publish to crates.io
+    needs: [version, github]
+    if: needs.version.outputs.publish == 'true' && vars.PUBLISH_CRATES == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: crates-io
+      url: https://crates.io/crates/leanpdf
+    permissions:
+      contents: read
+      id-token: write # for crates.io trusted publishing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          cargo publish --locked -p leanpdf
