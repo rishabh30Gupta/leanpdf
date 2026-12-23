@@ -28,6 +28,8 @@ grep -qx ready <<<"$(curl -fsS "localhost:$port/readyz")" || fail "/readyz"
 pass "/readyz"
 grep -q '"version"' <<<"$(curl -fsS "localhost:$port/version")" || fail "/version"
 pass "/version"
+grep -q 'HTML in, PDF out' <<<"$(curl -fsS "localhost:$port/")" || fail "/ (demo page)"
+pass "/ (demo page)"
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 code=$(curl -sS -o "$out/report.pdf" -w '%{http_code}' --data-binary @"$here/examples/report.html" \

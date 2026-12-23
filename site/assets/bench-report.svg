@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="330" viewBox="0 0 880 330" role="img" aria-labelledby="t d">
+<title id="t">Rendering a 637-page report: time and peak memory</title>
+<desc id="d">leanpdf: 0.31 s, 24 MB; Chromium: 4.56 s, 743 MB; PlutoPrint: 4.71 s, 181 MB; wkhtmltopdf: 8.29 s, 191 MB. Median of three runs, 2 CPUs each.</desc>
+<rect x="0.5" y="0.5" width="879" height="329" rx="14" fill="#fdfbf7" stroke="#e6e0d6"/>
+<g font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<text x="28" y="40" font-size="17" font-weight="600" fill="#1f1b16">Rendering a 637-page report</text>
+<text x="28" y="62" font-size="13" fill="#5e554a">2,000 sections of headings, coloured boxes, lists and tables. Median of three runs, each renderer limited to 2 CPUs. Shorter is better.</text>
+<text x="28" y="102" font-size="13" font-weight="600" fill="#1f1b16">Time to render</text>
+<text x="114" y="139" font-size="13" text-anchor="end" fill="#1f1b16" font-weight="600">leanpdf</text>
+<rect x="124" y="126" width="9.0" height="18" rx="4" fill="#0b3d2e"/>
+<text x="141.0" y="140" font-size="13" fill="#1f1b16" font-weight="600">0.31 s</text>
+<text x="114" y="183" font-size="13" text-anchor="end" fill="#5e554a">Chromium</text>
+<rect x="124" y="170" width="132.0" height="18" rx="4" fill="#cfc6b8"/>
+<text x="264.0" y="184" font-size="13" fill="#5e554a">4.56 s</text>
+<text x="114" y="227" font-size="13" text-anchor="end" fill="#5e554a">PlutoPrint</text>
+<rect x="124" y="214" width="136.3" height="18" rx="4" fill="#cfc6b8"/>
+<text x="268.3" y="228" font-size="13" fill="#5e554a">4.71 s</text>
+<text x="114" y="271" font-size="13" text-anchor="end" fill="#5e554a">wkhtmltopdf</text>
+<rect x="124" y="258" width="240.0" height="18" rx="4" fill="#cfc6b8"/>
+<text x="372.0" y="272" font-size="13" fill="#5e554a">8.29 s</text>
+<line x1="124" y1="118" x2="124" y2="294" stroke="#e6e0d6"/>
+<text x="458" y="102" font-size="13" font-weight="600" fill="#1f1b16">Peak memory</text>
+<text x="544" y="139" font-size="13" text-anchor="end" fill="#1f1b16" font-weight="600">leanpdf</text>
+<rect x="554" y="126" width="7.8" height="18" rx="4" fill="#0b3d2e"/>
+<text x="569.8" y="140" font-size="13" fill="#1f1b16" font-weight="600">24 MB</text>
+<text x="544" y="183" font-size="13" text-anchor="end" fill="#5e554a">PlutoPrint</text>
+<rect x="554" y="170" width="58.5" height="18" rx="4" fill="#cfc6b8"/>
+<text x="620.5" y="184" font-size="13" fill="#5e554a">181 MB</text>
+<text x="544" y="227" font-size="13" text-anchor="end" fill="#5e554a">wkhtmltopdf</text>
+<rect x="554" y="214" width="61.7" height="18" rx="4" fill="#cfc6b8"/>
+<text x="623.7" y="228" font-size="13" fill="#5e554a">191 MB</text>
+<text x="544" y="271" font-size="13" text-anchor="end" fill="#5e554a">Chromium</text>
+<rect x="554" y="258" width="240.0" height="18" rx="4" fill="#cfc6b8"/>
+<text x="802.0" y="272" font-size="13" fill="#5e554a">743 MB</text>
+<line x1="554" y1="118" x2="554" y2="294" stroke="#e6e0d6"/>
+<text x="28" y="310" font-size="12" fill="#776e62">Measured 22 Dec 2026 with bench/run.sh. WeasyPrint took 84.85 s and 1,425 MB on the same document; full results in bench/README.md.</text>
+</g></svg>

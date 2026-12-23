@@ -1,21 +1,87 @@
-# leanpdf
+<p align="center">
+  <img src="site/assets/mark.svg" width="56" height="56" alt="">
+</p>
 
-A small, fast, low-memory HTML-to-PDF renderer written in Rust, with a Python binding.
-Website: <https://rishabh30gupta.github.io/leanpdf/>
+<h1 align="center">leanpdf</h1>
 
-It turns HTML documents into PDF without a browser: reports, statements, invoices, letters, receipts, tickets,
-certificates, data exports, anything you would otherwise print from a template through Chromium or wkhtmltopdf.
-It does not use Chromium, WebKit or any browser engine, and it never touches the network or the file system,
-so it is safe to run on documents that contain untrusted text.
+<p align="center">
+  <b>HTML to PDF without a browser.</b><br>
+  A small, fast, memory-light renderer in Rust, with a Python binding, a command-line tool and a signed container service.
+</p>
 
-It lays out HTML and CSS the way a browser would, for the large part of CSS that printed documents use (listed
-below), and it is growing toward the rest: see the [roadmap](#roadmap). It is not a browser: there is no
-JavaScript.
+<p align="center">
+  <a href="https://github.com/rishabh30Gupta/leanpdf/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/rishabh30Gupta/leanpdf?color=0b3d2e&label=release"></a>
+  <a href="https://github.com/rishabh30Gupta/leanpdf/actions/workflows/ci.yml"><img alt="Tests" src="https://github.com/rishabh30Gupta/leanpdf/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/rishabh30Gupta/leanpdf/actions/workflows/security.yml"><img alt="Security" src="https://github.com/rishabh30Gupta/leanpdf/actions/workflows/security.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/rishabh30Gupta/leanpdf/actions/workflows/container.yml"><img alt="Container" src="https://github.com/rishabh30Gupta/leanpdf/actions/workflows/container.yml/badge.svg?branch=main"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/rishabh30Gupta/leanpdf"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/rishabh30Gupta/leanpdf/badge"></a>
+  <a href="#license"><img alt="License: MIT or Apache-2.0" src="https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-5e554a"></a>
+</p>
 
-## Why
+<p align="center">
+  <a href="https://rishabh30gupta.github.io/leanpdf/">Website</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#benchmarks">Benchmarks</a> ·
+  <a href="server/README.md">HTTP service</a> ·
+  <a href="https://github.com/rishabh30Gupta/leanpdf/releases">Releases</a> ·
+  <a href="#roadmap">Roadmap</a>
+</p>
 
-Synthetic documents from the reproducible benchmark in [`bench/`](bench/): the median of three runs, each renderer
-in its own container limited to 2 CPUs. Peak memory is the whole container, Python and the generated HTML
+<p align="center">
+  <img src="site/assets/demo.png" width="880" alt="The leanpdf-server demo page: HTML on the left, the rendered one-page account statement on the right, 3.8 KB in 60 ms">
+</p>
+
+leanpdf turns HTML into PDF for documents you generate: reports, statements, invoices, letters, receipts, tickets,
+certificates and data exports. It lays out HTML and CSS the way a browser would for the large part of CSS that
+printed documents use, without Chromium, WebKit or any other browser engine. It never touches the network or the
+file system, so it is safe to run on documents that contain untrusted text.
+
+| | |
+|---|---|
+| **About 15 times faster** | than headless Chromium on a 637-page report: 0.31 s against 4.56 s |
+| **About 30 times less memory** | 24 MB against Chromium's 743 MB on the same report |
+| **Pages match Chromium** | the same page count on every benchmark document Chromium could print |
+| **A 1.8 MB container** | static binary on distroless, non-root, signed, with an SBOM and provenance |
+| **Safe on hostile input** | no `unsafe` code, no network or file access, limits on size, pages, time and memory, fuzzed in CI |
+
+## Quick start
+
+**Python** (wheels for Linux, macOS and Windows on the [release page](https://github.com/rishabh30Gupta/leanpdf/releases/latest))
+
+```python
+import leanpdf
+
+pdf = leanpdf.html_to_pdf("<h1>Hello</h1><p>From leanpdf</p>", page_size="A4")
+open("hello.pdf", "wb").write(pdf)
+```
+
+**Command line** (static binaries on the release page)
+
+```bash
+leanpdf examples/report.html report.pdf --page-size Letter
+```
+
+**HTTP service**, with a demo page at <http://localhost:8080/>
+
+```bash
+docker run --rm -p 8080:8080 --read-only ghcr.io/rishabh30gupta/leanpdf-server:latest
+curl --data-binary @examples/report.html 'localhost:8080/render?page_size=A4' -o report.pdf
+```
+
+**Rust**
+
+```rust
+let pdf: Vec<u8> = leanpdf::render(&html, &leanpdf::Options::default())?;
+```
+
+## Benchmarks
+
+<p align="center">
+  <img src="site/assets/bench-report.svg" width="880" alt="Time to render a 637-page report: leanpdf 0.31 s, Chromium 4.56 s, PlutoPrint 4.71 s, wkhtmltopdf 8.29 s. Peak memory: leanpdf 24 MB, PlutoPrint 181 MB, wkhtmltopdf 191 MB, Chromium 743 MB.">
+</p>
+
+All three document shapes from the reproducible benchmark in [`bench/`](bench/): the median of three runs, each
+renderer in its own container limited to 2 CPUs. Peak memory is the whole container, Python and the generated HTML
 included.
 
 | Document | leanpdf | Chromium (Playwright) | PlutoPrint | wkhtmltopdf |
@@ -28,79 +94,49 @@ On a 50,000-row table (about 1,000 pages) leanpdf took 0.68 s and 83 MB, PlutoPr
 Chromium failed to print it. leanpdf and Chromium give the same page count on every document above. See
 [`bench/README.md`](bench/README.md) for WeasyPrint and xhtml2pdf, versions, method and how to run it yourself.
 
-## Use from Python
-
-```python
-import leanpdf
-
-pdf_bytes = leanpdf.html_to_pdf(
-    html,                                   # str: the rendered document
-    zoom=1.0,                               # CSS px scale: 1 prints like a browser at 100%
-    images={"logo.png": open("logo.png", "rb").read()},   # optional; <img src> -> PNG or JPEG bytes
-    compression=3,                          # zlib level for page content, 0-10
-    font=None, bold_font=None,              # optional TrueType bytes (both or neither): any script they cover
-    pixel_snap=False,                       # True: lay out like wkhtmltopdf (see below)
-    page_size="A4",                         # A3, A4, A5, Letter, Legal or Tabloid
-    landscape=False,
-    margin_mm=None,                         # page margin on every side; default 10 mm
-)
-```
-
-The GIL is released while rendering. An `<img>` whose `src` is not in `images` is left blank: nothing is fetched.
-A document or option out of bounds raises `ValueError` (see Security).
-
-## Use from Rust or the command line
-
-```rust
-let pdf: Vec<u8> = leanpdf::render(&html, &leanpdf::Options::default())?;   // Result<Vec<u8>, leanpdf::Error>
-```
-
-```bash
-leanpdf examples/statement.html statement.pdf --page-size Letter
-leanpdf examples/invoice.html invoice.pdf --image logo.png=path/to/logo.png --landscape --margin-mm 15
-leanpdf in.html out.pdf --zoom 0.4 --font DejaVuSans.ttf DejaVuSans-Bold.ttf --pixel-snap
-leanpdf --help
-```
-
 ## Run as a service
 
-`leanpdf-server` puts the renderer behind HTTP, for apps that would rather call a service than link a library.
-It ships as a small container image: a static binary on distroless, running as a non-root user, for amd64 and
-arm64, signed with cosign and published with an SBOM and build provenance.
+`leanpdf-server` puts the renderer behind HTTP, for apps that would rather call a service than link a library:
+
+- **Endpoints:** `POST /render`, `/healthz` and `/readyz` checks, Prometheus `/metrics`, and a demo page at `/`.
+- **Under load:** limits on body size, pages, render time and concurrent renders. It answers `503` with
+  `Retry-After` when every slot is busy, instead of slowing down.
+- **Operations:** JSON logs, settings from environment variables checked at start-up, and a graceful shutdown on
+  SIGTERM (readiness fails first, running renders finish).
+- **Image:** a static binary on distroless, running as a non-root user with a read-only root filesystem. Built for
+  amd64 and arm64.
+
+Endpoints, settings, metrics and example queries: [server/README.md](server/README.md).
+
+## How it is built and shipped
+
+Every change goes through the same automated pipeline, and every published file can be traced back to the commit
+and workflow that built it.
+
+| Stage | What runs |
+|---|---|
+| **Test** | Unit, layout and hostile-input tests on Linux, macOS and Windows; the minimum Rust version; Python wheels on Python 3.10 and 3.13; every example PDF checked with qpdf |
+| **Scan** | CodeQL, cargo-audit (RustSec), cargo-deny (licences and sources), OSV-Scanner, Gitleaks, zizmor for the workflows, dependency review on pull requests, OpenSSF Scorecard |
+| **Fuzz** | libFuzzer on the renderer, on every pull request that changes the code and weekly |
+| **Container** | Built and smoke-tested locked down on every pull request (read-only, no capabilities), then scanned with Trivy; on `main`, built for amd64 and arm64, pushed to GHCR with an SBOM and SLSA provenance, and signed with cosign |
+| **Release** | A version tag builds binaries, wheels and the source package, checksums with signed provenance, a GitHub release with generated notes, and the versioned image |
+| **Update** | Dependabot for Rust crates, GitHub Actions and base images; every action and base image is pinned by digest |
+
+Check an image before you run it:
 
 ```bash
-docker run --rm -p 8080:8080 --read-only ghcr.io/rishabh30gupta/leanpdf-server:latest
-curl --data-binary @examples/report.html 'localhost:8080/render?page_size=A4' -o report.pdf
+cosign verify ghcr.io/rishabh30gupta/leanpdf-server:latest \
+  --certificate-identity-regexp '^https://github.com/rishabh30Gupta/leanpdf/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify oci://ghcr.io/rishabh30gupta/leanpdf-server:latest --owner rishabh30Gupta
 ```
 
-It has health and readiness checks, Prometheus metrics, JSON logs, limits on size, pages, time and concurrency,
-and a graceful shutdown. Endpoints and settings: [server/README.md](server/README.md).
-
-## Replacing wkhtmltopdf
-
-Moving existing templates off wkhtmltopdf? To produce the same pages it did, use the same `--zoom`, pass the font
-it drew with and turn on `pixel_snap`. On Debian and
-Ubuntu that font is DejaVu Sans (package `fonts-dejavu-core`), wkhtmltopdf's usual default sans-serif:
-
-```python
-regular = open("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "rb").read()
-bold = open("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "rb").read()
-pdf = leanpdf.html_to_pdf(html, zoom=0.4, font=regular, bold_font=bold, pixel_snap=True)   # same --zoom as before
-```
-
-`pixel_snap` follows the WebKit engine inside wkhtmltopdf:
-- It lays out in whole device pixels: font sizes, line heights, margins, padding and widths.
-- A 1-pixel collapsed table border takes 0 pixels on the top and left and 1 on the bottom and right.
-- Auto-sized columns get its widths.
-- The top margin at the start of the first page is dropped.
-
-Measured against wkhtmltopdf 0.12.6 on a set of table-heavy business document templates, page counts matched in
-every case tested. Most text lands within 1–2 pt of where wkhtmltopdf put it.
-
-One known difference: in very long single tables, wkhtmltopdf makes an occasional row a few pixels taller, at
-irregular points that follow no rule in the HTML, so rows can drift slightly over many pages.
+How a release is made: [RELEASING.md](RELEASING.md).
 
 ## What it supports
+
+<details>
+<summary><b>HTML, CSS, tables, text, images and pages</b>: the full list</summary>
 
 - **HTML:** any tags. Unknown tags act like `<div>` or `<span>`. The parser is forgiving, the way template
   output needs:
@@ -141,6 +177,8 @@ irregular points that follow no rule in the HTML, so rows can drift slightly ove
 - **Images:** PNG and JPEG, passed in by the caller.
 - **Pages:** A3, A4, A5, Letter, Legal or Tabloid, portrait or landscape, any margin.
 
+</details>
+
 ## What it does not do (yet)
 
 - No JavaScript, no external stylesheets, and no web fonts.
@@ -172,6 +210,60 @@ The aim is a general HTML-to-PDF renderer for documents, safe and small. In roug
 
 Each step keeps the same rules: no network or file access unless the caller provides it, bounded time and memory
 for any input, and output that stays the same for documents that already render well.
+
+## Python options
+
+```python
+import leanpdf
+
+pdf_bytes = leanpdf.html_to_pdf(
+    html,                                   # str: the rendered document
+    zoom=1.0,                               # CSS px scale: 1 prints like a browser at 100%
+    images={"logo.png": open("logo.png", "rb").read()},   # optional; <img src> -> PNG or JPEG bytes
+    compression=3,                          # zlib level for page content, 0-10
+    font=None, bold_font=None,              # optional TrueType bytes (both or neither): any script they cover
+    pixel_snap=False,                       # True: lay out like wkhtmltopdf (see below)
+    page_size="A4",                         # A3, A4, A5, Letter, Legal or Tabloid
+    landscape=False,
+    margin_mm=None,                         # page margin on every side; default 10 mm
+)
+```
+
+The GIL is released while rendering. An `<img>` whose `src` is not in `images` is left blank: nothing is fetched.
+A document or option out of bounds raises `ValueError` (see Security).
+
+## Command-line options
+
+```bash
+leanpdf examples/statement.html statement.pdf --page-size Letter
+leanpdf examples/invoice.html invoice.pdf --image logo.png=path/to/logo.png --landscape --margin-mm 15
+leanpdf in.html out.pdf --zoom 0.4 --font DejaVuSans.ttf DejaVuSans-Bold.ttf --pixel-snap
+leanpdf --help
+```
+
+## Replacing wkhtmltopdf
+
+Moving existing templates off wkhtmltopdf? To produce the same pages it did, use the same `--zoom`, pass the font
+it drew with and turn on `pixel_snap`. On Debian and
+Ubuntu that font is DejaVu Sans (package `fonts-dejavu-core`), wkhtmltopdf's usual default sans-serif:
+
+```python
+regular = open("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "rb").read()
+bold = open("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "rb").read()
+pdf = leanpdf.html_to_pdf(html, zoom=0.4, font=regular, bold_font=bold, pixel_snap=True)   # same --zoom as before
+```
+
+`pixel_snap` follows the WebKit engine inside wkhtmltopdf:
+- It lays out in whole device pixels: font sizes, line heights, margins, padding and widths.
+- A 1-pixel collapsed table border takes 0 pixels on the top and left and 1 on the bottom and right.
+- Auto-sized columns get its widths.
+- The top margin at the start of the first page is dropped.
+
+Measured against wkhtmltopdf 0.12.6 on a set of table-heavy business document templates, page counts matched in
+every case tested. Most text lands within 1–2 pt of where wkhtmltopdf put it.
+
+One known difference: in very long single tables, wkhtmltopdf makes an occasional row a few pixels taller, at
+irregular points that follow no rule in the HTML, so rows can drift slightly over many pages.
 
 ## How it stays small
 

@@ -7,10 +7,15 @@ docker run --rm -p 8080:8080 --read-only ghcr.io/rishabh30gupta/leanpdf-server:l
 curl --data-binary @report.html 'localhost:8080/render?page_size=Letter&margin_mm=15' -o report.pdf
 ```
 
+Open <http://localhost:8080/> for a demo page that renders HTML you type and shows the PDF beside it. The page
+is built into the binary and loads nothing from elsewhere; its Content-Security-Policy only lets it call this
+server.
+
 ## Endpoints
 
 | Method and path | What it does |
 |---|---|
+| `GET /` | A demo page: edit HTML, render it with the options below, see and download the PDF, and the endpoint list. |
 | `POST /render` | The body is the HTML, as UTF-8. Returns `application/pdf`. |
 | `GET /healthz` | Liveness: `200 ok` while the process is up. |
 | `GET /readyz` | Readiness: `200 ready`, or `503` once shutdown has started. |
