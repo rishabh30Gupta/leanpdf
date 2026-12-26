@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/rishabh30Gupta/leanpdf/compare/v0.1.2...v0.1.3) (2026-12-26)
+
+
+### Fixes
+
+* **css:** draw borders set with border-style and border-width ([#16](https://github.com/rishabh30Gupta/leanpdf/issues/16)) ([81e6356](https://github.com/rishabh30Gupta/leanpdf/commit/81e6356cbcd72b666fc8944437e07c2ea074716a))
+
 ## [0.1.2](https://github.com/rishabh30Gupta/leanpdf/compare/v0.1.1...v0.1.2) (2026-12-26)
 
 
