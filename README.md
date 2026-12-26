@@ -297,7 +297,8 @@ cargo run --release -p leanpdf-server                    # the HTTP service, on 
 docker build -t leanpdf-server . && server/smoke-test.sh leanpdf-server   # its image, tested locked down
 ```
 
-Releases are built by CI from a version tag: see [RELEASING.md](RELEASING.md).
+Releases are automatic: a `fix:` or `feat:` pull request leads to a release pull request, and merging that
+publishes everything. See [RELEASING.md](RELEASING.md).
 
 ## Code layout
 

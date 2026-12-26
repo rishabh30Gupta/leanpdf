@@ -1,0 +1,38 @@
+name: PR title
+
+# Pull requests are squash-merged with their title as the commit message, and release-please reads those
+# messages to choose the next version. So the title must follow Conventional Commits:
+#   fix: ...    a bug fix            -> next patch release (0.1.1)
+#   feat: ...   a new feature        -> next minor release (0.2.0)
+#   feat!: ...  a breaking change    -> next minor release while below 1.0
+#   docs:, ci:, chore:, refactor:, test:, perf:, build:, style:, revert:, security:, deps:
+# An optional scope goes in brackets: fix(server): ...
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    name: Conventional title
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Check the title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          types='feat|fix|perf|security|deps|docs|ci|chore|refactor|test|build|style|revert'
+          if [[ "$TITLE" =~ ^($types)(\([a-z0-9._/-]+\))?!?:\ [^[:space:]] ]]; then
+            echo "ok: $TITLE"
+          else
+            echo "::error::PR title must look like 'fix: what changed' or 'feat(server): what changed'. Got: $TITLE"
+            exit 1
+          fi
