@@ -38,14 +38,47 @@ impl Margin {
 /// One drawing operation, in CSS px on the layout strip (y grows downwards). Text y is the baseline.
 #[derive(Clone)]
 pub enum Op {
-    Text { x: f32, y: f32, size: f32, bold: bool, color: Rgb, text: Vec<u8> },
+    Text {
+        x: f32,
+        y: f32,
+        size: f32,
+        bold: bool,
+        color: Rgb,
+        text: Vec<u8>,
+    },
     /// `width` in CSS px
-    Line { x1: f32, y1: f32, x2: f32, y2: f32, width: f32, color: Rgb },
+    Line {
+        x1: f32,
+        y1: f32,
+        x2: f32,
+        y2: f32,
+        width: f32,
+        color: Rgb,
+    },
     /// a background; `z` orders backgrounds (an outer box's is drawn under an inner one's)
-    Rect { x: f32, y: f32, w: f32, h: f32, color: Rgb, z: u32 },
-    Image { x: f32, y: f32, w: f32, h: f32, idx: usize },
+    Rect {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        color: Rgb,
+        z: u32,
+    },
+    Image {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        idx: usize,
+    },
     /// a clickable area for the link `uri` (an index into the paginator's list)
-    Link { x: f32, y: f32, w: f32, h: f32, uri: u32 },
+    Link {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        uri: u32,
+    },
 }
 
 /// A table's header rows, drawn again at the top of every page the table continues on.
@@ -117,10 +150,33 @@ pub fn to_winansi(s: &str, out: &mut Vec<u8>) {
         let b = match c as u32 {
             0x20..=0x7E | 0xA0..=0xFF => c as u32 as u8,
             _ => match c {
-                '€' => 0x80, '‚' => 0x82, 'ƒ' => 0x83, '„' => 0x84, '…' => 0x85, '†' => 0x86, '‡' => 0x87,
-                'ˆ' => 0x88, '‰' => 0x89, 'Š' => 0x8A, '‹' => 0x8B, 'Œ' => 0x8C, 'Ž' => 0x8E, '‘' => 0x91,
-                '’' => 0x92, '“' => 0x93, '”' => 0x94, '•' => 0x95, '–' => 0x96, '—' => 0x97, '˜' => 0x98,
-                '™' => 0x99, 'š' => 0x9A, '›' => 0x9B, 'œ' => 0x9C, 'ž' => 0x9E, 'Ÿ' => 0x9F,
+                '€' => 0x80,
+                '‚' => 0x82,
+                'ƒ' => 0x83,
+                '„' => 0x84,
+                '…' => 0x85,
+                '†' => 0x86,
+                '‡' => 0x87,
+                'ˆ' => 0x88,
+                '‰' => 0x89,
+                'Š' => 0x8A,
+                '‹' => 0x8B,
+                'Œ' => 0x8C,
+                'Ž' => 0x8E,
+                '‘' => 0x91,
+                '’' => 0x92,
+                '“' => 0x93,
+                '”' => 0x94,
+                '•' => 0x95,
+                '–' => 0x96,
+                '—' => 0x97,
+                '˜' => 0x98,
+                '™' => 0x99,
+                'š' => 0x9A,
+                '›' => 0x9B,
+                'œ' => 0x9C,
+                'ž' => 0x9E,
+                'Ÿ' => 0x9F,
                 '\t' | '\n' | '\r' => b' ',
                 _ => b'?',
             },
@@ -305,7 +361,10 @@ impl<'a> Layouter<'a> {
                         s.background = Some(c);
                     }
                 }
-                "valign" => crate::css::apply(s, &crate::css::Decl::new(crate::css::Prop::VerticalAlign, &v.trim().to_ascii_lowercase())),
+                "valign" => crate::css::apply(
+                    s,
+                    &crate::css::Decl::new(crate::css::Prop::VerticalAlign, &v.trim().to_ascii_lowercase()),
+                ),
                 "border" if tag == "table" => {
                     if v.trim().parse::<f32>().is_ok_and(|b| b > 0.0) {
                         s.border = [true; 4];
@@ -357,7 +416,15 @@ impl<'a> Layouter<'a> {
     /// Lays out a block's content: line boxes and child blocks, collapsing adjoining vertical margins.
     /// `first_consumed`: the first child's top margin was already applied by the parent (it collapsed through).
     /// Returns the y below the content and the bottom margin still pending (it may collapse further out).
-    fn flow_m(&mut self, node: NodeRef<'a, 'a>, st: &Style, x: f32, w: f32, mut y: f32, first_consumed: bool) -> (f32, Margin) {
+    fn flow_m(
+        &mut self,
+        node: NodeRef<'a, 'a>,
+        st: &Style,
+        x: f32,
+        w: f32,
+        mut y: f32,
+        first_consumed: bool,
+    ) -> (f32, Margin) {
         let mut items: Vec<Item> = Vec::new();
         self.pending_space = false;
         let mut pending = Margin::default();
@@ -414,7 +481,10 @@ impl<'a> Layouter<'a> {
     /// Whether a block's top (or bottom) margin collapses with its first (last) child's: a plain block with no
     /// border or padding on that side. Tables, flex containers and cells contain their children's margins.
     fn collapses_through(st: &Style, side: usize) -> bool {
-        matches!(st.display, Display::Block) && !st.bfc && !st.border[side] && st.padding[side] == 0.0
+        matches!(st.display, Display::Block)
+            && !st.bfc
+            && !st.border[side]
+            && st.padding[side] == 0.0
             && (side == 0 || st.height == Len::Auto)
     }
 
@@ -480,7 +550,10 @@ impl<'a> Layouter<'a> {
                 let mut text = Vec::with_capacity(piece.len() * 2);
                 self.sink.fonts.encode(piece, st.bold, &mut text);
                 let w = self.sink.fonts.width(&text, size, st.bold);
-                let space = k == 0 && self.pending_space && !items.is_empty() && !matches!(items.last(), Some(Item::Break { .. }));
+                let space = k == 0
+                    && self.pending_space
+                    && !items.is_empty()
+                    && !matches!(items.last(), Some(Item::Break { .. }));
                 // white-space: nowrap: no line break before this piece
                 items.push(Item::Word { text, w, look, space, nowrap: st.nowrap });
             }
@@ -590,7 +663,14 @@ impl<'a> Layouter<'a> {
                 let (lh, bl) = self.sink.fonts.line(m.look.size, self.sink.snap);
                 let base = y + line_h - lh + bl;
                 let mx = x - m.w - m.look.size * 0.5;
-                ops.push(Op::Text { x: mx, y: base, size: m.look.size, bold: m.look.bold, color: m.look.color, text: m.text });
+                ops.push(Op::Text {
+                    x: mx,
+                    y: base,
+                    size: m.look.size,
+                    bold: m.look.bold,
+                    color: m.look.color,
+                    text: m.text,
+                });
             }
             for (k, it) in items[start..i].iter_mut().enumerate() {
                 match it {
@@ -617,7 +697,9 @@ impl<'a> Layouter<'a> {
                         }
                         // continue the previous word's text run when the font matches: one PDF text command per
                         // run instead of per word (the space is drawn by the font, same width as measured)
-                        if let (true, Some(Op::Text { size: ps, bold: pb, color: pc, text: pt, .. })) = (spaced, ops.last_mut()) {
+                        if let (true, Some(Op::Text { size: ps, bold: pb, color: pc, text: pt, .. })) =
+                            (spaced, ops.last_mut())
+                        {
                             if *ps == size && *pb == bold && *pc == color && run_end.is_some() {
                                 let sp = self.sink.fonts.space(bold);
                                 pt.extend_from_slice(&sp);
@@ -671,7 +753,15 @@ impl<'a> Layouter<'a> {
     /// Lays out a block-level element. `carried`: the margin above it to collapse with its top margin, or None when
     /// its top margin was already applied (it collapsed through its parent). Returns the y of its bottom border
     /// edge, its bottom margin (with any child margins that collapse through it), and its outer width.
-    fn block_m(&mut self, node: NodeRef<'a, 'a>, st: &Style, x: f32, avail: f32, y: f32, carried: Option<Margin>) -> (f32, Margin, f32) {
+    fn block_m(
+        &mut self,
+        node: NodeRef<'a, 'a>,
+        st: &Style,
+        x: f32,
+        avail: f32,
+        y: f32,
+        carried: Option<Margin>,
+    ) -> (f32, Margin, f32) {
         let bwidth = self.sink.snap.border();
         // the space each border takes: 1px borders exactly as before, wider ones in whole device pixels
         let bws: [f32; 4] = std::array::from_fn(|i| match (st.border[i], st.border_width[i]) {
@@ -732,7 +822,11 @@ impl<'a> Layouter<'a> {
         let tag = node.tag();
         let is_list = matches!(tag, "ul" | "ol" | "menu");
         if is_list {
-            let start = if tag == "ol" { node.attr("start").and_then(|v| v.trim().parse::<i64>().ok()).unwrap_or(1) } else { 1 };
+            let start = if tag == "ol" {
+                node.attr("start").and_then(|v| v.trim().parse::<i64>().ok()).unwrap_or(1)
+            } else {
+                1
+            };
             self.lists.push((st.list_style, start));
         }
         if tag == "li" && st.list_style != ListStyle::None {
@@ -769,7 +863,14 @@ impl<'a> Layouter<'a> {
         if let (true, Some(m)) = (tag == "li", self.marker.take()) {
             // an item with no line of its own (only a table, say): its marker goes at its top
             let (_, bl) = self.sink.fonts.line(m.look.size, self.sink.snap);
-            let op = Op::Text { x: cx - m.w - m.look.size * 0.5, y: cy + bl, size: m.look.size, bold: m.look.bold, color: m.look.color, text: m.text };
+            let op = Op::Text {
+                x: cx - m.w - m.look.size * 0.5,
+                y: cy + bl,
+                size: m.look.size,
+                bold: m.look.bold,
+                color: m.look.color,
+                text: m.text,
+            };
             self.emit(cy, cy + bl, vec![op]);
         }
         if let Some(d) = deco {
@@ -799,7 +900,9 @@ impl<'a> Layouter<'a> {
                 continue;
             }
             let Some(cw) = cs.width.resolve(w) else { return 1.0 };
-            let side = |i: usize| cs.margin[i].or_zero(w) + cs.padding[i] + if cs.border[i] { cs.border_width[i] } else { 0.0 };
+            let side = |i: usize| {
+                cs.margin[i].or_zero(w) + cs.padding[i] + if cs.border[i] { cs.border_width[i] } else { 0.0 }
+            };
             widths += cw;
             extras += side(1) + side(3);
             n += 1;
@@ -959,9 +1062,16 @@ impl<'a> Layouter<'a> {
                             acc.1 = acc.1.max(acc.2);
                             acc.2 = 0.0;
                             acc.3 = false;
-                            let extra = cs.padding[1] + cs.padding[3] + cs.margin[1].or_zero(0.0) + cs.margin[3].or_zero(0.0)
-                                + if cs.border[1] { self.sink.snap.border() } else { 0.0 } + if cs.border[3] { self.sink.snap.border() } else { 0.0 };
-                            let (mn, mx) = if let Some(px) = match cs.width { Len::Px(v) => Some(v), _ => None } {
+                            let extra = cs.padding[1]
+                                + cs.padding[3]
+                                + cs.margin[1].or_zero(0.0)
+                                + cs.margin[3].or_zero(0.0)
+                                + if cs.border[1] { self.sink.snap.border() } else { 0.0 }
+                                + if cs.border[3] { self.sink.snap.border() } else { 0.0 };
+                            let (mn, mx) = if let Some(px) = match cs.width {
+                                Len::Px(v) => Some(v),
+                                _ => None,
+                            } {
                                 (px, px)
                             } else {
                                 self.anc.push(el);
@@ -983,7 +1093,11 @@ impl<'a> Layouter<'a> {
 
     fn table(&mut self, node: NodeRef<'a, 'a>, st: &Style, x: f32, w: f32, y: f32) -> f32 {
         let border_attr = node.attr("border").and_then(|v| v.trim().parse::<f32>().ok()).is_some_and(|b| b > 0.0);
-        let pad_attr = node.attr("cellpadding").and_then(|v| v.trim().parse::<f32>().ok()).filter(|p| p.is_finite() && *p >= 0.0).map(|p| p.min(1000.0));
+        let pad_attr = node
+            .attr("cellpadding")
+            .and_then(|v| v.trim().parse::<f32>().ok())
+            .filter(|p| p.is_finite() && *p >= 0.0)
+            .map(|p| p.min(1000.0));
         self.tables.push((border_attr, pad_attr));
         let end = self.table_inner(node, st, x, w, y);
         self.tables.pop();
@@ -1005,12 +1119,19 @@ impl<'a> Layouter<'a> {
             }
         }
         // colspan and rowspan are capped like browsers do (1000 and 65534), and so is the column count
-        let span = |c: NodeRef<'a, 'a>| c.attr("colspan").and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(1).clamp(1, MAX_COLS);
-        let rspan = |c: NodeRef<'a, 'a>| c.attr("rowspan").and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(1).clamp(1, 65_534);
+        let span = |c: NodeRef<'a, 'a>| {
+            c.attr("colspan").and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(1).clamp(1, MAX_COLS)
+        };
+        let rspan = |c: NodeRef<'a, 'a>| {
+            c.attr("rowspan").and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(1).clamp(1, 65_534)
+        };
         // the column of each cell: the next column not taken by a cell from a row above (rowspan). Fills `out`
         // with (cell, column, colspan, rowspan); `taken` counts, per column, the rows still covered from above.
         // Without any rowspan in the table, rowspan attributes are not even looked up.
-        let assign = |r: NodeRef<'a, 'a>, taken: &mut Vec<usize>, rows_left: usize, spans_rows: bool,
+        let assign = |r: NodeRef<'a, 'a>,
+                      taken: &mut Vec<usize>,
+                      rows_left: usize,
+                      spans_rows: bool,
                       out: &mut Vec<(NodeRef<'a, 'a>, usize, usize, usize)>| {
             out.clear();
             let mut c = 0usize;
@@ -1243,7 +1364,15 @@ impl<'a> Layouter<'a> {
                 }
                 let stop = stop + cell_z.is_some() as usize;
                 if rspan_n > 1 {
-                    spans.push(Spanning { x: cx, w: cw, h, top: y, ops: (start, stop), rows_left: rspan_n - 1, st: cs });
+                    spans.push(Spanning {
+                        x: cx,
+                        w: cw,
+                        h,
+                        top: y,
+                        ops: (start, stop),
+                        rows_left: rspan_n - 1,
+                        st: cs,
+                    });
                 } else {
                     placed.push((cx, cw, h, start, stop, cs));
                 }
@@ -1260,7 +1389,16 @@ impl<'a> Layouter<'a> {
             let cur = self.cur.as_mut().unwrap();
             // a cell's ops, its content height `h`, and the box it fills: [top, bottom] (computed by the caller in
             // the same order as always: at y of millions of px, f32 sums in another order round differently)
-            let finish = |cur: &mut Atom, px: f32, pw: f32, h: f32, start: usize, stop: usize, cs: &Style, top: f32, bottom: f32, height: f32| {
+            let finish = |cur: &mut Atom,
+                          px: f32,
+                          pw: f32,
+                          h: f32,
+                          start: usize,
+                          stop: usize,
+                          cs: &Style,
+                          top: f32,
+                          bottom: f32,
+                          height: f32| {
                 // vertical-align (middle unless set)
                 let dy = match cs.valign {
                     VAlign::Top => 0.0,
@@ -1283,11 +1421,26 @@ impl<'a> Layouter<'a> {
                 }
                 // lines are centred on the border they draw
                 let (l, t, rgt, b) = (px, top, px + pw, bottom);
-                let line = |i: usize, x1: f32, y1: f32, x2: f32, y2: f32| Op::Line { x1, y1, x2, y2, width: cs.border_width[i], color: cs.border_color[i] };
-                if cs.border[0] { cur.ops.push(line(0, l, t, rgt, t)); }
-                if cs.border[2] { cur.ops.push(line(2, l, b, rgt, b)); }
-                if cs.border[3] { cur.ops.push(line(3, l, t, l, b)); }
-                if cs.border[1] { cur.ops.push(line(1, rgt, t, rgt, b)); }
+                let line = |i: usize, x1: f32, y1: f32, x2: f32, y2: f32| Op::Line {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    width: cs.border_width[i],
+                    color: cs.border_color[i],
+                };
+                if cs.border[0] {
+                    cur.ops.push(line(0, l, t, rgt, t));
+                }
+                if cs.border[2] {
+                    cur.ops.push(line(2, l, b, rgt, b));
+                }
+                if cs.border[3] {
+                    cur.ops.push(line(3, l, t, l, b));
+                }
+                if cs.border[1] {
+                    cur.ops.push(line(1, rgt, t, rgt, b));
+                }
             };
             if let (Some(z), Some(color)) = (row_z, rs.background) {
                 cur.ops.push(Op::Rect { x, y: y + rb / 2.0, w: col_x[ncols] - x, h: row_h, color, z });
@@ -1300,18 +1453,44 @@ impl<'a> Layouter<'a> {
             }
             for sp in spans.iter().filter(|sp| sp.rows_left == 0) {
                 let height = y + row_h - sp.top;
-                finish(cur, sp.x, sp.w, sp.h, sp.ops.0, sp.ops.1, &sp.st, sp.top + rb / 2.0, y + row_h + rb / 2.0, height);
+                finish(
+                    cur,
+                    sp.x,
+                    sp.w,
+                    sp.h,
+                    sp.ops.0,
+                    sp.ops.1,
+                    &sp.st,
+                    sp.top + rb / 2.0,
+                    y + row_h + rb / 2.0,
+                    height,
+                );
             }
             spans.retain(|sp| sp.rows_left > 0);
             spans.iter_mut().for_each(|sp| sp.rows_left -= 1);
             // the table's own border (visible where cells have none), drawn per row so it splits across pages
             let (tl, tr_) = (x, x + w);
             let (t, b) = (y + rb / 2.0, y + row_h + rb / 2.0);
-            let tline = |i: usize, x1: f32, y1: f32, x2: f32, y2: f32| Op::Line { x1, y1, x2, y2, width: tb(i).0, color: tb(i).1 };
-            if table_border[3] { cur.ops.push(tline(3, tl, t, tl, b)); }
-            if table_border[1] { cur.ops.push(tline(1, tr_, t, tr_, b)); }
-            if ri == 0 && table_border[0] { cur.ops.push(tline(0, tl, t, tr_, t)); }
-            if ri + 1 == nrows && table_border[2] { cur.ops.push(tline(2, tl, b, tr_, b)); }
+            let tline = |i: usize, x1: f32, y1: f32, x2: f32, y2: f32| Op::Line {
+                x1,
+                y1,
+                x2,
+                y2,
+                width: tb(i).0,
+                color: tb(i).1,
+            };
+            if table_border[3] {
+                cur.ops.push(tline(3, tl, t, tl, b));
+            }
+            if table_border[1] {
+                cur.ops.push(tline(1, tr_, t, tr_, b));
+            }
+            if ri == 0 && table_border[0] {
+                cur.ops.push(tline(0, tl, t, tr_, t));
+            }
+            if ri + 1 == nrows && table_border[2] {
+                cur.ops.push(tline(2, tl, b, tr_, b));
+            }
             y += row_h;
             if ri + 1 == nrows && rb > 0.0 {
                 y += outer;
@@ -1346,7 +1525,11 @@ impl<'a> Layouter<'a> {
 
 /// A percentage length as px of `w`; other lengths as they are.
 fn of_width(l: Len, w: f32) -> Len {
-    if let Len::Pct(p) = l { Len::Px(w * p / 100.0) } else { l }
+    if let Len::Pct(p) = l {
+        Len::Px(w * p / 100.0)
+    } else {
+        l
+    }
 }
 
 /// text-transform applied to a piece of text.
@@ -1394,13 +1577,31 @@ fn marker_text(style: ListStyle, n: i64) -> String {
         }
         s.reverse();
         let s = String::from_utf8(s).unwrap_or_default();
-        if upper { s.to_uppercase() } else { s }
+        if upper {
+            s.to_uppercase()
+        } else {
+            s
+        }
     }
     fn roman(n: i64, upper: bool) -> String {
         if !(1..4000).contains(&n) {
             return n.to_string();
         }
-        let table = [(1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "xc"), (50, "l"), (40, "xl"), (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")];
+        let table = [
+            (1000, "m"),
+            (900, "cm"),
+            (500, "d"),
+            (400, "cd"),
+            (100, "c"),
+            (90, "xc"),
+            (50, "l"),
+            (40, "xl"),
+            (10, "x"),
+            (9, "ix"),
+            (5, "v"),
+            (4, "iv"),
+            (1, "i"),
+        ];
         let (mut n, mut s) = (n, String::new());
         for (v, r) in table {
             while n >= v {
@@ -1408,7 +1609,11 @@ fn marker_text(style: ListStyle, n: i64) -> String {
                 n -= v;
             }
         }
-        if upper { s.to_uppercase() } else { s }
+        if upper {
+            s.to_uppercase()
+        } else {
+            s
+        }
     }
     match style {
         ListStyle::None => String::new(),

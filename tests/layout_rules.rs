@@ -47,14 +47,18 @@ fn sibling_margins_collapse_to_the_larger() {
 #[test]
 fn first_child_margin_collapses_through_its_parent() {
     let a = ys("<p style='margin:0'>A</p><div><div style='margin-top:30px'>B</div></div>", &opts());
-    let b = ys("<p style='margin:0'>A</p><div style='margin-top:30px'><div style='margin-top:30px'>B</div></div>", &opts());
+    let b =
+        ys("<p style='margin:0'>A</p><div style='margin-top:30px'><div style='margin-top:30px'>B</div></div>", &opts());
     assert!((a[1] - b[1]).abs() < 0.01, "a {a:?} b {b:?}");
 }
 
 #[test]
 fn floats_keep_their_children_margins() {
     let plain = ys("<p style='margin:0'>A</p><div><h3 style='margin-top:30px'>B</h3></div>", &opts());
-    let float = ys("<p style='margin:0'>A</p><div style='margin-top:30px; float:left'><h3 style='margin-top:30px'>B</h3></div>", &opts());
+    let float = ys(
+        "<p style='margin:0'>A</p><div style='margin-top:30px; float:left'><h3 style='margin-top:30px'>B</h3></div>",
+        &opts(),
+    );
     // the float does not collapse with the heading inside it: 30 + 30
     assert!(((plain[1] - float[1]) / ZOOM1 - 30.0).abs() < 0.5, "plain {plain:?} float {float:?}");
 }
@@ -95,7 +99,9 @@ fn pixel_snap_rounds_line_heights_to_device_pixels() {
 #[test]
 fn truetype_fonts_are_embedded_as_subsets() {
     let dir = std::env::var("LEANPDF_TEST_FONTS").unwrap_or_else(|_| "/usr/share/fonts/truetype/dejavu".into());
-    let (Ok(regular), Ok(bold)) = (std::fs::read(format!("{dir}/DejaVuSans.ttf")), std::fs::read(format!("{dir}/DejaVuSans-Bold.ttf"))) else {
+    let (Ok(regular), Ok(bold)) =
+        (std::fs::read(format!("{dir}/DejaVuSans.ttf")), std::fs::read(format!("{dir}/DejaVuSans-Bold.ttf")))
+    else {
         eprintln!("DejaVu Sans not found in {dir}: skipped");
         return;
     };
@@ -119,7 +125,9 @@ fn xs(html: &str) -> Vec<f32> {
 #[test]
 fn flex_gap_separates_items() {
     // 100px items, 30px apart: the second starts 130px after the first
-    let x = xs(r#"<div style="display:flex;gap:30px"><div style="width:100px">a</div><div style="width:100px">b</div></div>"#);
+    let x = xs(
+        r#"<div style="display:flex;gap:30px"><div style="width:100px">a</div><div style="width:100px">b</div></div>"#,
+    );
     assert!((x[1] - x[0] - 130.0 * ZOOM1).abs() < 0.01, "{x:?}");
     // `gap: row column` uses the column gap; `column-gap` alone works too
     let two = xs(r#"<div style="display:flex;gap:5px 20px"><div style="width:100px">a</div><div>b</div></div>"#);
@@ -134,7 +142,8 @@ fn flex_items_shrink_to_make_room_for_the_gap() {
     // the second item then ends exactly at the container's right edge
     let page = 595.28 - 2.0 * 28.35; // A4 minus 10 mm margins, in points
     let w = page / ZOOM1; // the container, in CSS px
-    let html = r#"<div style="display:flex;gap:18px"><div style="width:60%">a</div><div style="width:40%">b</div></div>"#;
+    let html =
+        r#"<div style="display:flex;gap:18px"><div style="width:60%">a</div><div style="width:40%">b</div></div>"#;
     let x = xs(html);
     let scale = (w - 18.0) / w;
     let second = 28.35 + (0.6 * w * scale + 18.0) * ZOOM1;

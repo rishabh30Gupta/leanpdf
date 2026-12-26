@@ -48,7 +48,10 @@ pub fn app(state: Arc<AppState>) -> Router {
         .route("/healthz", get(|| async { "ok\n" }))
         .route("/readyz", get(readyz))
         .route("/metrics", get(metrics))
-        .route("/version", get(|| async { json(StatusCode::OK, &format!("{{\"version\":\"{}\"}}", env!("CARGO_PKG_VERSION"))) }))
+        .route(
+            "/version",
+            get(|| async { json(StatusCode::OK, &format!("{{\"version\":\"{}\"}}", env!("CARGO_PKG_VERSION"))) }),
+        )
         .layer(DefaultBodyLimit::max(state.config.max_body_bytes))
         .layer(middleware::from_fn_with_state(state.clone(), observe))
         .with_state(state)
@@ -234,7 +237,8 @@ async fn render(State(state): State<Arc<AppState>>, RawQuery(query): RawQuery, b
 
 /// Render options from the query string: page_size, landscape, margin_mm, zoom, compression, pixel_snap.
 fn options(query: &str, config: &Config) -> Result<leanpdf::Options, String> {
-    let mut opts = leanpdf::Options { max_input_bytes: config.max_body_bytes, max_pages: config.max_pages, ..Default::default() };
+    let mut opts =
+        leanpdf::Options { max_input_bytes: config.max_body_bytes, max_pages: config.max_pages, ..Default::default() };
     let (mut size, mut landscape) = ((opts.page_width, opts.page_height), false);
     let flag = |k: &str, v: &str| match v {
         "" | "1" | "true" => Ok(true),
@@ -245,11 +249,16 @@ fn options(query: &str, config: &Config) -> Result<leanpdf::Options, String> {
         let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
         let number = |what: &str| v.parse::<f32>().ok().filter(|n| n.is_finite()).ok_or(format!("{k} must be {what}"));
         match k {
-            "page_size" => size = leanpdf::page_size(v).ok_or(format!("unknown page_size {v:?}: use A3, A4, A5, Letter, Legal or Tabloid"))?,
+            "page_size" => {
+                size = leanpdf::page_size(v)
+                    .ok_or(format!("unknown page_size {v:?}: use A3, A4, A5, Letter, Legal or Tabloid"))?
+            }
             "landscape" => landscape = flag(k, v)?,
             "margin_mm" => opts.margin = number("a number of millimetres")? * 72.0 / 25.4,
             "zoom" => opts.zoom = number("a number")?,
-            "compression" => opts.compression = v.parse().ok().filter(|c| *c <= 10).ok_or("compression must be 0-10")?,
+            "compression" => {
+                opts.compression = v.parse().ok().filter(|c| *c <= 10).ok_or("compression must be 0-10")?
+            }
             "pixel_snap" => opts.pixel_snap = flag(k, v)?,
             _ => return Err(format!("unknown option {k:?}")),
         }
@@ -344,7 +353,8 @@ mod tests {
     #[tokio::test]
     async fn renders_a_pdf() {
         let app = app(AppState::new(test_config(&[])));
-        let (code, body, kind) = call(app, "POST", "/render?page_size=Letter&landscape&margin_mm=5", "<h1>Hello</h1>").await;
+        let (code, body, kind) =
+            call(app, "POST", "/render?page_size=Letter&landscape&margin_mm=5", "<h1>Hello</h1>").await;
         assert_eq!(code, StatusCode::OK);
         assert_eq!(kind.as_deref(), Some("application/pdf"));
         assert!(body.starts_with(b"%PDF-"));

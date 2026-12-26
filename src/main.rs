@@ -44,7 +44,9 @@ fn main() {
                 return;
             }
             "--zoom" => opts.zoom = value(&mut args, &a).parse().unwrap_or_else(|_| fail("--zoom needs a number")),
-            "--compression" => opts.compression = value(&mut args, &a).parse().unwrap_or_else(|_| fail("--compression needs 0-10")),
+            "--compression" => {
+                opts.compression = value(&mut args, &a).parse().unwrap_or_else(|_| fail("--compression needs 0-10"))
+            }
             "--margin-mm" => {
                 let mm: f32 = value(&mut args, &a).parse().unwrap_or_else(|_| fail("--margin-mm needs a number"));
                 opts.margin = mm * 72.0 / 25.4;

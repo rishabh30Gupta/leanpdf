@@ -195,7 +195,8 @@ If your documents use something not listed above, check the output.
 
 ## Roadmap
 
-The aim is a general HTML-to-PDF renderer for documents, safe and small. In rough order:
+The aim is a general HTML-to-PDF renderer for documents, safe and small. This is the plan for 2027, in rough
+order:
 
 1. **Page furniture:** `@page` size and margins, running headers and footers, page numbers ("Page 3 of 12").
 2. **Layout:** floats with text wrapping, `position` (relative, absolute, fixed per page), full flexbox (wrapping,
@@ -212,6 +213,11 @@ The aim is a general HTML-to-PDF renderer for documents, safe and small. In roug
 
 Each step keeps the same rules: no network or file access unless the caller provides it, bounded time and memory
 for any input, and output that stays the same for documents that already render well.
+
+**Not planned**, because each would break those rules or turn leanpdf into a browser: running JavaScript,
+fetching stylesheets, fonts or images over the network by itself, reading local files named in the HTML, and
+rendering web pages built for screens rather than documents. Larger changes are discussed in an issue first
+(see [GOVERNANCE.md](GOVERNANCE.md)).
 
 ## Python options
 
@@ -319,7 +325,8 @@ with no one involved. See [RELEASING.md](RELEASING.md).
 ## Contributing
 
 Bug reports and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Every fix and feature
-comes with a test.
+comes with a test. How the code fits together is in [ARCHITECTURE.md](ARCHITECTURE.md), how decisions are made
+in [GOVERNANCE.md](GOVERNANCE.md), and the code of conduct in [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
 ## License
 

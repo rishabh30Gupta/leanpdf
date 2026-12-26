@@ -62,7 +62,8 @@ impl TrueType {
             .and_then(|os2| i16_at(os2, 88))
             .map(em)
             .unwrap_or(ascent);
-        let italic_angle = table(d, b"post").and_then(|p| u32_at(p, 4)).map(|v| v as i32 as f32 / 65536.0).unwrap_or(0.0);
+        let italic_angle =
+            table(d, b"post").and_then(|p| u32_at(p, 4)).map(|v| v as i32 as f32 / 65536.0).unwrap_or(0.0);
         Some(TrueType {
             ps_name: postscript_name(d).unwrap_or_else(|| "Font".into()),
             ascent,
@@ -83,7 +84,11 @@ impl TrueType {
             '\t' | '\n' | '\r' | '\u{a0}' => ' ',
             c => c,
         };
-        if (c as u32) < 0x10000 { self.cmap[c as usize] } else { 0 }
+        if (c as u32) < 0x10000 {
+            self.cmap[c as usize]
+        } else {
+            0
+        }
     }
 
     fn encode(&mut self, s: &str, out: &mut Vec<u8>) {
@@ -97,7 +102,11 @@ impl TrueType {
     }
 
     fn width(&self, text: &[u8]) -> f32 {
-        text.as_chunks::<2>().0.iter().map(|g| self.advance.get(u16::from_be_bytes(*g) as usize).copied().unwrap_or(0.0)).sum()
+        text.as_chunks::<2>()
+            .0
+            .iter()
+            .map(|g| self.advance.get(u16::from_be_bytes(*g) as usize).copied().unwrap_or(0.0))
+            .sum()
     }
 
     /// The font program with every glyph not drawn (or needed by a drawn composite glyph) left empty.
@@ -136,7 +145,15 @@ impl TrueType {
                     let flags = u16::from_be_bytes([d[p], d[p + 1]]);
                     todo.push(u16::from_be_bytes([d[p + 2], d[p + 3]]) as usize);
                     p += 4 + if flags & 1 != 0 { 4 } else { 2 };
-                    p += if flags & 8 != 0 { 2 } else if flags & 0x40 != 0 { 4 } else if flags & 0x80 != 0 { 8 } else { 0 };
+                    p += if flags & 8 != 0 {
+                        2
+                    } else if flags & 0x40 != 0 {
+                        4
+                    } else if flags & 0x80 != 0 {
+                        8
+                    } else {
+                        0
+                    };
                     if flags & 0x20 == 0 {
                         break;
                     }
@@ -216,7 +233,9 @@ fn char_map(d: &[u8], glyphs: usize) -> Vec<u16> {
     let subtables = u16_at(cmap, 2).unwrap_or(0) as usize;
     let mut found: Vec<(u8, usize)> = Vec::new();
     for i in 0..subtables.min(64) {
-        let (Some(platform), Some(encoding), Some(off)) = (u16_at(cmap, 4 + 8 * i), u16_at(cmap, 6 + 8 * i), u32_at(cmap, 8 + 8 * i)) else {
+        let (Some(platform), Some(encoding), Some(off)) =
+            (u16_at(cmap, 4 + 8 * i), u16_at(cmap, 6 + 8 * i), u32_at(cmap, 8 + 8 * i))
+        else {
             break;
         };
         // Windows Unicode (3,1 / 3,10) and Unicode platform (0,*) subtables, full-repertoire ones first
@@ -263,7 +282,9 @@ fn char_map(d: &[u8], glyphs: usize) -> Vec<u16> {
             Some(12) => {
                 let groups = u32_at(sub, 12).unwrap_or(0) as usize;
                 for i in 0..groups {
-                    let (Some(start), Some(end), Some(first)) = (u32_at(sub, 16 + 12 * i), u32_at(sub, 20 + 12 * i), u32_at(sub, 24 + 12 * i)) else {
+                    let (Some(start), Some(end), Some(first)) =
+                        (u32_at(sub, 16 + 12 * i), u32_at(sub, 20 + 12 * i), u32_at(sub, 24 + 12 * i))
+                    else {
                         break;
                     };
                     for c in start..=end.min(0xFFFF) {
@@ -287,13 +308,16 @@ fn postscript_name(d: &[u8]) -> Option<String> {
     let (count, strings) = (u16_at(name, 2)? as usize, u16_at(name, 4)? as usize);
     (0..count.min(1024)).find_map(|i| {
         let r = 6 + 12 * i;
-        let (platform, id, len, off) = (u16_at(name, r)?, u16_at(name, r + 6)?, u16_at(name, r + 8)? as usize, u16_at(name, r + 10)? as usize);
+        let (platform, id, len, off) =
+            (u16_at(name, r)?, u16_at(name, r + 6)?, u16_at(name, r + 8)? as usize, u16_at(name, r + 10)? as usize);
         if id != 6 {
             return None;
         }
         let raw = name.get(strings + off..strings + off + len)?;
         let s: String = match platform {
-            0 | 3 => char::decode_utf16(raw.as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes(*c))).filter_map(Result::ok).collect(),
+            0 | 3 => char::decode_utf16(raw.as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes(*c)))
+                .filter_map(Result::ok)
+                .collect(),
             _ => raw.iter().map(|&b| b as char).collect(),
         };
         let s: String = s.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(60).collect();
@@ -336,7 +360,10 @@ fn sfnt(tables: Vec<(&[u8; 4], Vec<u8>)>) -> Vec<u8> {
 pub enum Fonts {
     /// Helvetica and Helvetica-Bold, the PDF built-in fonts
     Builtin,
-    TrueType { regular: Box<TrueType>, bold: Box<TrueType> },
+    TrueType {
+        regular: Box<TrueType>,
+        bold: Box<TrueType>,
+    },
 }
 
 /// Font sizes, line heights and borders snapped to whole device pixels the way WebKit-based renderers
@@ -426,7 +453,9 @@ impl Fonts {
         match self {
             Fonts::Builtin => {
                 pdf.type1_font(refs[0]).base_font(Name(b"Helvetica")).encoding_predefined(Name(b"WinAnsiEncoding"));
-                pdf.type1_font(refs[1]).base_font(Name(b"Helvetica-Bold")).encoding_predefined(Name(b"WinAnsiEncoding"));
+                pdf.type1_font(refs[1])
+                    .base_font(Name(b"Helvetica-Bold"))
+                    .encoding_predefined(Name(b"WinAnsiEncoding"));
             }
             Fonts::TrueType { regular, bold } => {
                 for (i, (font, id)) in [(regular, refs[0]), (bold, refs[1])].into_iter().enumerate() {
@@ -480,7 +509,8 @@ fn write_truetype(pdf: &mut Pdf, font: &TrueType, type0: Ref, index: usize, allo
     let program = font.subset().unwrap_or_default();
     let packed = miniz_oxide::deflate::compress_to_vec_zlib(&program, 6);
     pdf.stream(file, &packed).filter(Filter::FlateDecode).pair(Name(b"Length1"), program.len() as i32);
-    let mut map = UnicodeCmap::new(Name(b"Custom"), SystemInfo { registry: Str(b"Adobe"), ordering: Str(b"UCS"), supplement: 0 });
+    let mut map =
+        UnicodeCmap::new(Name(b"Custom"), SystemInfo { registry: Str(b"Adobe"), ordering: Str(b"UCS"), supplement: 0 });
     for (g, &c) in font.used.iter().enumerate() {
         if let (true, Some(ch)) = (c != 0, char::from_u32(c)) {
             map.pair(g as u16, ch);

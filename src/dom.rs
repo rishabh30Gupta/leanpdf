@@ -44,14 +44,27 @@ pub struct Doc<'s> {
 /// each other, so layout (which recurses once per level) has a fixed stack bound, whatever the input.
 pub const MAX_DEPTH: usize = 256;
 
-const VOID: &[&str] = &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
+const VOID: &[&str] =
+    &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
 const RAW: &[&str] = &["style", "script", "title", "textarea"];
 
 impl<'s> Doc<'s> {
     pub fn parse(src: &'s str) -> Doc<'s> {
-        let mut d = Doc { src, nodes: Vec::with_capacity(src.len() / 40), attrs: Vec::with_capacity(src.len() / 60), tags: Vec::new() };
+        let mut d = Doc {
+            src,
+            nodes: Vec::with_capacity(src.len() / 40),
+            attrs: Vec::with_capacity(src.len() / 60),
+            tags: Vec::new(),
+        };
         let mut tag_ids: HashMap<String, u32> = HashMap::new();
-        d.nodes.push(N { first: NONE, last: NONE, next: NONE, prev: NONE, tag: NONE - 1, span: Span { start: 0, len: 0 } });
+        d.nodes.push(N {
+            first: NONE,
+            last: NONE,
+            next: NONE,
+            prev: NONE,
+            tag: NONE - 1,
+            span: Span { start: 0, len: 0 },
+        });
         let b = src.as_bytes();
         let mut stack: Vec<u32> = vec![0];
         let mut i = 0usize;
@@ -128,7 +141,12 @@ impl<'s> Doc<'s> {
                         break;
                     }
                     let ns = j;
-                    while j < b.len() && !b[j].is_ascii_whitespace() && b[j] != b'=' && b[j] != b'>' && !(b[j] == b'/' && b.get(j + 1) == Some(&b'>')) {
+                    while j < b.len()
+                        && !b[j].is_ascii_whitespace()
+                        && b[j] != b'='
+                        && b[j] != b'>'
+                        && !(b[j] == b'/' && b.get(j + 1) == Some(&b'>'))
+                    {
                         j += 1;
                     }
                     let name = Span { start: ns as u32, len: (j - ns) as u32 };
@@ -178,18 +196,25 @@ impl<'s> Doc<'s> {
                 match lower.as_str() {
                     "td" | "th" => d.close_within_table(&mut stack, &["td", "th"], &["tr", "table"]),
                     "tr" => d.close_within_table(&mut stack, &["td", "th", "tr"], &["table"]),
-                    "tbody" | "thead" | "tfoot" => d.close_within_table(&mut stack, &["td", "th", "tr", "tbody", "thead", "tfoot"], &["table"]),
+                    "tbody" | "thead" | "tfoot" => {
+                        d.close_within_table(&mut stack, &["td", "th", "tr", "tbody", "thead", "tfoot"], &["table"])
+                    }
                     // <li> closes the open item of its own list; <p> and a block start close an open <p>
                     "li" => d.close_within_table(&mut stack, &["li"], &["ul", "ol", "table", "td", "th"]),
-                    "p" | "div" | "ul" | "ol" | "table" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "hr" => {
-                        d.close_within_table(&mut stack, &["p"], &["div", "li", "td", "th", "table", "body", "blockquote"])
-                    }
+                    "p" | "div" | "ul" | "ol" | "table" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "hr" => d
+                        .close_within_table(
+                            &mut stack,
+                            &["p"],
+                            &["div", "li", "td", "th", "table", "body", "blockquote"],
+                        ),
                     _ => {}
                 }
                 let mut parent = *stack.last().unwrap();
                 // a cell directly inside a table (template output sometimes drops the <tr>): add the row a
                 // browser would add
-                if (lower == "td" || lower == "th") && matches!(d.tag_name(parent), "table" | "tbody" | "thead" | "tfoot") {
+                if (lower == "td" || lower == "th")
+                    && matches!(d.tag_name(parent), "table" | "tbody" | "thead" | "tfoot")
+                {
                     let tr = match tag_ids.get("tr") {
                         Some(&t) => t,
                         None => {
@@ -262,7 +287,11 @@ impl<'s> Doc<'s> {
 
     fn tag_name(&self, id: u32) -> &str {
         let t = self.nodes[id as usize].tag;
-        if t >= NONE - 1 { "" } else { &self.tags[t as usize] }
+        if t >= NONE - 1 {
+            ""
+        } else {
+            &self.tags[t as usize]
+        }
     }
 
     /// Closes the nearest open element with one of `ids` (a closing tag); </td> and </th> close either cell.
@@ -357,8 +386,10 @@ impl<'d, 's> NodeRef<'d, 's> {
             0..0
         };
         self.doc.attrs[range].iter().map(move |a| {
-            (&src[a.name.start as usize..(a.name.start + a.name.len) as usize],
-             decode(&src[a.value.start as usize..(a.value.start + a.value.len) as usize]))
+            (
+                &src[a.name.start as usize..(a.name.start + a.name.len) as usize],
+                decode(&src[a.value.start as usize..(a.value.start + a.value.len) as usize]),
+            )
         })
     }
 
@@ -700,7 +731,9 @@ pub fn decode(s: &str) -> Cow<'_, str> {
             Some(e) if rest.as_bytes().get(e) == Some(&b';') => {
                 let ent = &rest[1..e];
                 let ch = match ent {
-                    _ if ent.starts_with("#x") || ent.starts_with("#X") => u32::from_str_radix(&ent[2..], 16).ok().and_then(char::from_u32),
+                    _ if ent.starts_with("#x") || ent.starts_with("#X") => {
+                        u32::from_str_radix(&ent[2..], 16).ok().and_then(char::from_u32)
+                    }
                     _ if ent.starts_with('#') => ent[1..].parse::<u32>().ok().and_then(char::from_u32),
                     _ => named_entity(ent),
                 };
@@ -774,19 +807,24 @@ mod tests {
 
     #[test]
     fn nested_html_and_body_are_merged() {
-        assert_eq!(tree("<html><body><div>x</div><html><head></head><body><p>y</p></body></html><p>z</p></body></html>"),
-                   "html(body(div(x)p(y)p(z)))");
+        assert_eq!(
+            tree("<html><body><div>x</div><html><head></head><body><p>y</p></body></html><p>z</p></body></html>"),
+            "html(body(div(x)p(y)p(z)))"
+        );
     }
 
     #[test]
     fn void_raw_and_comments() {
-        assert_eq!(tree("<div>a<br>b<!-- <td>no</td> --><img src=x.png width=250px></div><style>td > p {}</style>"),
-                   "div(abr()bimg())style(td > p {})");
+        assert_eq!(
+            tree("<div>a<br>b<!-- <td>no</td> --><img src=x.png width=250px></div><style>td > p {}</style>"),
+            "div(abr()bimg())style(td > p {})"
+        );
     }
 
     #[test]
     fn entities_and_attributes() {
-        let d = Doc::parse("<a title='x &amp; y' data-x=1 style=\"a:b\">Tom &amp; Jerry &#39;s &lt;3 & co &unknown;</a>");
+        let d =
+            Doc::parse("<a title='x &amp; y' data-x=1 style=\"a:b\">Tom &amp; Jerry &#39;s &lt;3 & co &unknown;</a>");
         let a = d.root().children().next().unwrap();
         assert_eq!(a.attr("title").unwrap(), "x & y");
         assert_eq!(a.attr("data-x").unwrap(), "1");
@@ -797,8 +835,12 @@ mod tests {
     #[test]
     fn named_entities() {
         assert!(ENTITIES.windows(2).all(|w| w[0].0 < w[1].0), "ENTITIES must stay sorted for the binary search");
-        assert_eq!(decode("a &middot; b &hellip; &ldquo;q&rdquo; &eacute;t&eacute; 5&deg; &alpha;&Omega; &rarr; &trade; &yuml;"),
-                   "a \u{b7} b \u{2026} \u{201c}q\u{201d} \u{e9}t\u{e9} 5\u{b0} \u{3b1}\u{3a9} \u{2192} \u{2122} \u{ff}");
+        assert_eq!(
+            decode(
+                "a &middot; b &hellip; &ldquo;q&rdquo; &eacute;t&eacute; 5&deg; &alpha;&Omega; &rarr; &trade; &yuml;"
+            ),
+            "a \u{b7} b \u{2026} \u{201c}q\u{201d} \u{e9}t\u{e9} 5\u{b0} \u{3b1}\u{3a9} \u{2192} \u{2122} \u{ff}"
+        );
         assert_eq!(decode("&Middot; &middot &bogus;"), "&Middot; &middot &bogus;");
     }
 }

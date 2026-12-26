@@ -264,9 +264,11 @@ pub fn parse_decls(text: &str) -> Vec<Decl> {
             let prop = Prop::from_name(&p.trim().to_ascii_lowercase())?;
             let val = v.trim().trim_end_matches("!important").trim().to_ascii_lowercase();
             // a border shorthand is parsed once here, unless its width depends on the font size
-            let border = (matches!(prop, Prop::Border | Prop::BorderTop | Prop::BorderRight | Prop::BorderBottom | Prop::BorderLeft)
-                && !val.contains("em"))
-                .then(|| border_parts(&val, 16.0));
+            let border = (matches!(
+                prop,
+                Prop::Border | Prop::BorderTop | Prop::BorderRight | Prop::BorderBottom | Prop::BorderLeft
+            ) && !val.contains("em"))
+            .then(|| border_parts(&val, 16.0));
             Some(Decl { prop, val, border })
         })
         .collect()
@@ -514,11 +516,19 @@ pub fn parse_color(v: &str) -> Option<Option<Rgb>> {
             return None;
         }
         let c = |p: &str| -> Option<u8> {
-            let f = if let Some(pc) = p.strip_suffix('%') { pc.parse::<f32>().ok()? * 2.55 } else { p.parse::<f32>().ok()? };
+            let f = if let Some(pc) = p.strip_suffix('%') {
+                pc.parse::<f32>().ok()? * 2.55
+            } else {
+                p.parse::<f32>().ok()?
+            };
             f.is_finite().then(|| f.clamp(0.0, 255.0).round() as u8)
         };
         if let Some(a) = parts.get(3) {
-            let a = if let Some(pc) = a.strip_suffix('%') { pc.parse::<f32>().ok()? / 100.0 } else { a.parse::<f32>().ok()? };
+            let a = if let Some(pc) = a.strip_suffix('%') {
+                pc.parse::<f32>().ok()? / 100.0
+            } else {
+                a.parse::<f32>().ok()?
+            };
             if a <= 0.0 {
                 return Some(CLEAR);
             }
@@ -852,7 +862,11 @@ fn apply_decl(s: &mut Style, prop: Prop, val: &str) {
             }
         }
         Prop::BorderColor => {
-            let c: Vec<Rgb> = split_values(val).into_iter().filter_map(parse_color).map(|c| c.unwrap_or(Rgb(255, 255, 255))).collect();
+            let c: Vec<Rgb> = split_values(val)
+                .into_iter()
+                .filter_map(parse_color)
+                .map(|c| c.unwrap_or(Rgb(255, 255, 255)))
+                .collect();
             if let Some(c) = four(&c) {
                 s.border_color = c;
             }
@@ -939,7 +953,9 @@ fn apply_decl(s: &mut Style, prop: Prop, val: &str) {
                 };
             }
         }
-        Prop::PageBreakBefore | Prop::BreakBefore => s.break_before = matches!(val, "always" | "page" | "left" | "right"),
+        Prop::PageBreakBefore | Prop::BreakBefore => {
+            s.break_before = matches!(val, "always" | "page" | "left" | "right")
+        }
         Prop::PageBreakAfter | Prop::BreakAfter => s.break_after = matches!(val, "always" | "page" | "left" | "right"),
         Prop::TextAlign => {
             s.align = match val {
