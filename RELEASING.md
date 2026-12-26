@@ -59,7 +59,7 @@ force pushes or deletion, and these checks must pass, reported by GitHub Actions
 
 | Workflow | Required checks |
 |---|---|
-| CI | `Tests (ubuntu-latest)`, `Tests (windows-latest)`, `Clippy`, `Minimum Rust version`, `PDF validity`, `Python wheel` |
+| CI | `Tests (ubuntu-latest)`, `Tests (windows-latest)`, `Clippy`, `Formatting (rustfmt)`, `Test coverage` (80% of lines or more), `Reproducible build`, `Minimum Rust version`, `PDF validity`, `Python wheel` |
 | Security | `Advisories, licences, sources (cargo-deny)`, `RustSec advisories (cargo-audit)`, `OSV vulnerability database (OSV-Scanner)`, `New dependencies in this pull request`, `Committed secrets (Gitleaks)`, `Workflow security (zizmor)`, `Code scanning (CodeQL) (rust)`, `Code scanning (CodeQL) (actions)` |
 | Code scanning | `CodeQL`, which GitHub's code scanning posts and fails when a pull request adds a new alert |
 | PR title | `Conventional title` |
