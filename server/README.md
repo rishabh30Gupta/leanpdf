@@ -3,11 +3,21 @@
 An HTTP service around leanpdf: send HTML, get a PDF back.
 
 ```bash
-docker run --rm -p 8080:8080 --read-only ghcr.io/rishabh30gupta/leanpdf-server:latest
-curl --data-binary @report.html 'localhost:8080/render?page_size=Letter&margin_mm=15' -o report.pdf
+docker run --rm -p 8080:8080 --read-only -v "$PWD/tls:/tls:ro" \
+  -e LEANPDF_TLS_CERT=/tls/cert.pem -e LEANPDF_TLS_KEY=/tls/key.pem ghcr.io/rishabh30gupta/leanpdf-server:latest
+curl --data-binary @report.html 'https://localhost:8080/render?page_size=Letter&margin_mm=15' -o report.pdf
 ```
 
-Open <http://localhost:8080/> for a demo page that renders HTML you type and shows the PDF beside it. The page
+The service serves **HTTPS only** (TLS 1.2 and 1.3) when it has a certificate. Without one it refuses to start,
+unless `LEANPDF_ALLOW_HTTP=true` says plain HTTP is wanted: use that only on your own machine, or behind a proxy
+or Kubernetes ingress that terminates TLS (then probes use `scheme: HTTP`; with a certificate, `scheme: HTTPS`).
+Every response carries `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`, and over HTTPS
+`Strict-Transport-Security`.
+
+`/metrics` needs no authentication: it shows request and render counts and timings, never document content. Limit
+who can reach it with a network policy if those counts are sensitive.
+
+Open <https://localhost:8080/> for a demo page that renders HTML you type and shows the PDF beside it. The page
 is built into the binary and loads nothing from elsewhere; its Content-Security-Policy only lets it call this
 server.
 
@@ -55,6 +65,8 @@ message, rather than running with a setting you didn't mean.
 | Variable | Default | Meaning |
 |---|---|---|
 | `LEANPDF_ADDR` | `0.0.0.0:8080` | Address to listen on |
+| `LEANPDF_TLS_CERT`, `LEANPDF_TLS_KEY` | none | PEM files of the certificate chain and private key; serve HTTPS |
+| `LEANPDF_ALLOW_HTTP` | `false` | `true` serves plain HTTP when no certificate is set; otherwise the service refuses to start |
 | `LEANPDF_MAX_BODY_BYTES` | 10485760 (10 MiB) | Largest HTML accepted |
 | `LEANPDF_MAX_PAGES` | 2000 | Most pages in one document |
 | `LEANPDF_CONCURRENCY` | one per CPU | Renders at the same time |

@@ -62,11 +62,16 @@ open("hello.pdf", "wb").write(pdf)
 leanpdf examples/report.html report.pdf --page-size Letter
 ```
 
-**HTTP service**, with a demo page at <http://localhost:8080/>
+**HTTP service**, with a demo page at <https://localhost:8080/>. It serves HTTPS with your certificate, and plain
+HTTP only when you allow it (for a quick local try, or behind a proxy that terminates TLS):
 
 ```bash
-docker run --rm -p 8080:8080 --read-only ghcr.io/rishabh30gupta/leanpdf-server:latest
-curl --data-binary @examples/report.html 'localhost:8080/render?page_size=A4' -o report.pdf
+docker run --rm -p 8080:8080 --read-only -v "$PWD/tls:/tls:ro" \
+  -e LEANPDF_TLS_CERT=/tls/cert.pem -e LEANPDF_TLS_KEY=/tls/key.pem ghcr.io/rishabh30gupta/leanpdf-server:latest
+curl --data-binary @examples/report.html 'https://localhost:8080/render?page_size=A4' -o report.pdf
+
+# or, on your own machine only:
+docker run --rm -p 127.0.0.1:8080:8080 --read-only -e LEANPDF_ALLOW_HTTP=true ghcr.io/rishabh30gupta/leanpdf-server:latest
 ```
 
 **Rust**
@@ -100,6 +105,8 @@ Chromium failed to print it. leanpdf and Chromium give the same page count on ev
 `leanpdf-server` puts the renderer behind HTTP, for apps that would rather call a service than link a library:
 
 - **Endpoints:** `POST /render`, `/healthz` and `/readyz` checks, Prometheus `/metrics`, and a demo page at `/`.
+- **Secure by default:** HTTPS with TLS 1.2 and 1.3 (post-quantum key exchange preferred); plain HTTP only when
+  `LEANPDF_ALLOW_HTTP=true` is set, for running behind a proxy that terminates TLS.
 - **Under load:** limits on body size, pages, render time and concurrent renders. It answers `503` with
   `Retry-After` when every slot is busy, instead of slowing down.
 - **Operations:** JSON logs, settings from environment variables checked at start-up, and a graceful shutdown on
