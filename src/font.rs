@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The leanpdf contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Fonts: the PDF built-in Helvetica pair (nothing embedded, Windows-1252 text only), or a caller-supplied
 //! TrueType pair (any script the font covers), embedded as a subset that keeps only the glyphs used.
 //!

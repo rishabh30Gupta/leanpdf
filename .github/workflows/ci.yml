@@ -46,6 +46,8 @@ jobs:
         run: rustup toolchain install stable --profile minimal --component rustfmt && rustup default stable
       - name: Check the formatting (settings in rustfmt.toml)
         run: cargo fmt --all --check
+      - name: Check every source file has its copyright and licence lines
+        run: tools/check-headers.sh
 
   coverage:
     name: Test coverage

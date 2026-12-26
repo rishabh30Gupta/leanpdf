@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The leanpdf contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Prometheus metrics in the text exposition format, kept in atomics: no metrics library needed.
 use std::collections::BTreeMap;
 use std::fmt::Write;

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The leanpdf contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Places finished atoms on pages (moving an atom that would cross a page edge to the next page) and writes
 //! each page to the PDF as soon as it is full. Fonts are written at the end (see font.rs).
 //!

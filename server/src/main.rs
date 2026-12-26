@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The leanpdf contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! leanpdf-server: an HTTP service around leanpdf.
 //!
 //!   GET  /         a demo page: edit HTML, render it, see the PDF, and the endpoint list

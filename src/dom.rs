@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The leanpdf contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! A compact, forgiving HTML parser. Nodes live in one Vec and point into the original HTML string instead of
 //! copying it, so a 16 MB document costs a few bytes per element on top of the string itself.
 //!

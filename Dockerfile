@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 The leanpdf contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # leanpdf-server container image: a static binary on distroless, running as a non-root user.
 #
 #   docker build -t leanpdf-server .

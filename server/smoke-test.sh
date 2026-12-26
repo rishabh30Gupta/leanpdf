@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 The leanpdf contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Smoke test for the leanpdf-server image: run it locked down, check every endpoint, then stop it with SIGTERM.
 #   server/smoke-test.sh IMAGE
 set -euo pipefail

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The leanpdf contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! leanpdf IN.html OUT.pdf [options]: see `leanpdf --help`.
 use std::process::exit;
 use std::time::Instant;

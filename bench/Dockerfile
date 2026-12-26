@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 The leanpdf contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Benchmark image: leanpdf built from this repository, plus the renderers it is compared with.
 # Build from the repository root:  docker build -f bench/Dockerfile -t leanbench .
 

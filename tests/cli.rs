@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The leanpdf contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The `leanpdf` command line: options, output and the exit codes for bad input.
 use std::path::PathBuf;
 use std::process::{Command, Output};

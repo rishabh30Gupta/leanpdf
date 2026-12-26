@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The leanpdf contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
 use leanpdf::{render, Options};
 
 fn pages(pdf: &[u8]) -> usize {

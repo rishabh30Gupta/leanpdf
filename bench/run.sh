@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2026 The leanpdf contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
 # Runs every renderer on all three document shapes, each in its own container limited to 2 CPUs.
 # Usage (from the repository root): bench/run.sh   -> bench/results.jsonl
 set -u
