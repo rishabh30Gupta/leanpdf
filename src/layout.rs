@@ -789,21 +789,52 @@ impl<'a> Layouter<'a> {
         (bottom, mb_out, ml + (right - bx) + mr)
     }
 
+    /// With a `gap`, how much to scale the items' widths so that they and the gaps fit in `w`, the way a browser
+    /// shrinks flex items (in proportion to their widths). Only when every item has a set width and they overflow.
+    fn flex_shrink(&mut self, node: NodeRef<'a, 'a>, st: &Style, w: f32, gap: f32) -> f32 {
+        let (mut widths, mut extras, mut n) = (0.0f32, 0.0f32, 0usize);
+        for child in node.children().filter(|c| c.is_element()) {
+            let (cs, _) = self.style_of(child, st);
+            if cs.display == Display::None {
+                continue;
+            }
+            let Some(cw) = cs.width.resolve(w) else { return 1.0 };
+            let side = |i: usize| cs.margin[i].or_zero(w) + cs.padding[i] + if cs.border[i] { cs.border_width[i] } else { 0.0 };
+            widths += cw;
+            extras += side(1) + side(3);
+            n += 1;
+        }
+        let room = w - extras - gap * n.saturating_sub(1) as f32;
+        if n == 0 || widths <= 0.0 || widths <= room {
+            1.0
+        } else {
+            (room / widths).max(0.0)
+        }
+    }
+
     /// display: flex: children side by side in one row.
     fn flex(&mut self, node: NodeRef<'a, 'a>, st: &Style, x: f32, w: f32, y: f32) -> f32 {
         let mut cx = x;
         let mut bottom = y;
+        // `gap` between items; without one, layout is exactly as before
+        let gap = st.gap.or_zero(w).max(0.0);
+        let shrink = if gap > 0.0 { self.flex_shrink(node, st, w, gap) } else { 1.0 };
+        let mut placed = false;
         // text directly inside the container: an anonymous item as wide as its text (up to the room left)
         let mut items: Vec<Item> = Vec::new();
         self.pending_space = false;
-        let text_item = |me: &mut Self, items: &mut Vec<Item>, cx: &mut f32, bottom: &mut f32| {
+        let text_item = |me: &mut Self, items: &mut Vec<Item>, cx: &mut f32, bottom: &mut f32, placed: &mut bool| {
             if items.is_empty() {
                 return;
+            }
+            if *placed {
+                *cx += gap;
             }
             let iw = me.items_width(items).min((x + w - *cx).max(0.0));
             let end = me.lines(items, st, *cx, iw, y);
             *cx += iw;
             *bottom = bottom.max(end);
+            *placed = true;
             me.pending_space = false;
         };
         for child in node.children() {
@@ -818,19 +849,28 @@ impl<'a> Layouter<'a> {
             if cs.display == Display::None {
                 continue;
             }
-            text_item(self, &mut items, &mut cx, &mut bottom);
+            text_item(self, &mut items, &mut cx, &mut bottom, &mut placed);
             // percentages in a flex item are of the container, not of the room left after the items before it
             let mut cs = cs;
             cs.width = of_width(cs.width, w);
             cs.margin = cs.margin.map(|m| of_width(m, w));
+            if shrink < 1.0 {
+                if let Len::Px(v) = cs.width {
+                    cs.width = Len::Px(v * shrink);
+                }
+            }
+            if placed {
+                cx += gap;
+            }
             self.anc.push(el);
             let avail = (x + w - cx).max(0.0);
             let (b, ow) = self.block(child, &cs, cx, avail, y);
             self.anc.pop();
             cx += ow;
             bottom = bottom.max(b);
+            placed = true;
         }
-        text_item(self, &mut items, &mut cx, &mut bottom);
+        text_item(self, &mut items, &mut cx, &mut bottom, &mut placed);
         bottom
     }
 

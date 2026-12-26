@@ -116,6 +116,8 @@ pub struct Style {
     pub valign: VAlign,
     pub break_before: bool,
     pub break_after: bool,
+    /// space between flex items (`gap`, `column-gap`)
+    pub gap: Len,
 }
 
 impl Style {
@@ -144,6 +146,7 @@ impl Style {
             valign: VAlign::Middle,
             break_before: false,
             break_after: false,
+            gap: Len::Px(0.0),
         }
     }
 
@@ -632,6 +635,8 @@ pub enum Prop {
     Float,
     Overflow,
     OverflowY,
+    Gap,
+    ColumnGap,
 }
 
 impl Prop {
@@ -689,6 +694,8 @@ impl Prop {
             "float" => Prop::Float,
             "overflow" => Prop::Overflow,
             "overflow-y" => Prop::OverflowY,
+            "gap" => Prop::Gap,
+            "column-gap" => Prop::ColumnGap,
             _ => return None,
         })
     }
@@ -747,6 +754,8 @@ impl Prop {
             Prop::Float => "float",
             Prop::Overflow => "overflow",
             Prop::OverflowY => "overflow-y",
+            Prop::Gap => "gap",
+            Prop::ColumnGap => "column-gap",
         }
     }
 }
@@ -782,6 +791,18 @@ fn apply_decl(s: &mut Style, prop: Prop, val: &str) {
             }
         }
         Prop::Width => s.width = parse_len(val, size).unwrap_or(s.width),
+        // `gap: row column` or `gap: both`; only the column gap matters in a single flex row. `normal` is 0.
+        Prop::Gap | Prop::ColumnGap => {
+            let v = if prop == Prop::Gap { val.split_whitespace().last().unwrap_or("") } else { val };
+            s.gap = match v {
+                "normal" => Len::Px(0.0),
+                _ => match parse_len(v, size) {
+                    Some(Len::Px(x)) => Len::Px(x.max(0.0)),
+                    Some(Len::Pct(x)) => Len::Pct(x.max(0.0)),
+                    _ => s.gap,
+                },
+            };
+        }
         Prop::Height => s.height = parse_len(val, size).unwrap_or(s.height),
         Prop::Margin => {
             if let Some(m) = four(&lens()) {
