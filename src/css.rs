@@ -824,8 +824,20 @@ fn apply_decl(s: &mut Style, prop: Prop, val: &str) {
         Prop::PaddingBottom => s.padding[2] = parse_len(val, size).map_or(0.0, |l| l.or_zero(0.0)),
         Prop::PaddingLeft => s.padding[3] = parse_len(val, size).map_or(0.0, |l| l.or_zero(0.0)),
         Prop::BorderStyle => {
-            if val.contains("none") || val.contains("hidden") {
-                s.border = [false; 4]
+            // one to four styles, top right bottom left like margin; a side is drawn unless it is none or hidden
+            // (every other style is drawn solid). An unknown keyword drops the whole declaration.
+            let on: Option<Vec<bool>> = split_values(val)
+                .into_iter()
+                .map(|t| match t {
+                    "none" | "hidden" => Some(false),
+                    "solid" | "dashed" | "dotted" | "double" | "groove" | "ridge" | "inset" | "outset" => Some(true),
+                    _ => None,
+                })
+                .collect();
+            if let Some(on) = on.as_deref().and_then(four) {
+                for i in 0..4 {
+                    s.border[i] = on[i] && s.border_width[i] > 0.0;
+                }
             }
         }
         Prop::BorderWidth => {
