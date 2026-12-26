@@ -1,0 +1,13 @@
+# OSV-Scanner settings for bench/ only (it reads the osv-scanner.toml next to each file it scans).
+#
+# The benchmark image is never published or deployed: it runs on a developer's machine, on the repository's own
+# example documents, to time leanpdf against other renderers. The advisories below have no fixed version and
+# cannot be reached that way, so they are accepted here. Anything else found in bench/ still fails the scan.
+
+[[IgnoredVulns]]
+id = "GHSA-9g3x-6x24-vf9f"
+reason = "pdfkit path traversal in from_string (alias PYSEC-2026-2860): no fixed release; the benchmark only renders the repository's own files"
+
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+reason = "pillow, medium: no fixed release yet; pillow is pulled in by xhtml2pdf and reads only the repository's own files"
