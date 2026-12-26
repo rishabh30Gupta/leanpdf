@@ -61,8 +61,11 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           REPO: ${{ github.repository }}
-          PR: ${{ fromJSON(steps.release.outputs.pr).number }}
+          # parsed in the script: GitHub evaluates a step's env before its if, so fromJSON here
+          # fails on the empty output of every run that has no release PR to open or update
+          PR_JSON: ${{ steps.release.outputs.pr }}
         run: |
+          PR=$(jq -r '.number' <<<"$PR_JSON")
           labels=$(gh pr view "$PR" --repo "$REPO" --json labels --jq '[.labels[].name] | join(",")')
           case ",$labels," in
             *,hold,*) echo "::notice::release PR #$PR is labelled hold: not merging it automatically" ;;
