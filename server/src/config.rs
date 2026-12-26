@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Settings, read once at start-up from environment variables.
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::time::Duration;
 
 #[derive(Debug, Clone)]
@@ -23,6 +24,12 @@ pub struct Config {
     pub shutdown_grace: Duration,
     /// LEANPDF_FONT and LEANPDF_BOLD_FONT: paths of a TrueType pair to draw text with (both or neither)
     pub font: Option<(Vec<u8>, Vec<u8>)>,
+    /// LEANPDF_TLS_CERT and LEANPDF_TLS_KEY: PEM files of the certificate chain and private key; when set, the
+    /// service serves HTTPS (TLS 1.2 and 1.3) only (both or neither)
+    pub tls: Option<(PathBuf, PathBuf)>,
+    /// LEANPDF_ALLOW_HTTP=true: serve plain HTTP when no certificate is set, for running behind a proxy or
+    /// ingress that terminates TLS. Without a certificate and without this, the service refuses to start.
+    pub allow_http: bool,
 }
 
 impl Config {
@@ -53,6 +60,21 @@ impl Config {
             }
             _ => return Err("set both LEANPDF_FONT and LEANPDF_BOLD_FONT, or neither".into()),
         };
+        let tls = match (get("LEANPDF_TLS_CERT"), get("LEANPDF_TLS_KEY")) {
+            (None, None) => None,
+            (Some(c), Some(k)) => Some((PathBuf::from(c), PathBuf::from(k))),
+            _ => return Err("set both LEANPDF_TLS_CERT and LEANPDF_TLS_KEY, or neither".into()),
+        };
+        let allow_http = match get("LEANPDF_ALLOW_HTTP").as_deref().map(str::trim) {
+            None | Some("false") => false,
+            Some("true") => true,
+            Some(v) => return Err(format!("LEANPDF_ALLOW_HTTP must be true or false, got {v:?}")),
+        };
+        if tls.is_none() && !allow_http {
+            return Err("plain HTTP is off by default: set LEANPDF_TLS_CERT and LEANPDF_TLS_KEY to serve HTTPS, \
+                        or LEANPDF_ALLOW_HTTP=true to serve HTTP behind a proxy that terminates TLS"
+                .into());
+        }
         let config = Config {
             addr,
             max_body_bytes: num(&get, "LEANPDF_MAX_BODY_BYTES", 10 << 20)?,
@@ -62,6 +84,8 @@ impl Config {
             render_timeout: ms("LEANPDF_RENDER_TIMEOUT_MS", 30_000)?,
             shutdown_grace: ms("LEANPDF_SHUTDOWN_GRACE_MS", 5_000)?,
             font,
+            tls,
+            allow_http,
         };
         if config.concurrency == 0 || config.max_body_bytes == 0 || config.max_pages == 0 {
             return Err("LEANPDF_CONCURRENCY, LEANPDF_MAX_BODY_BYTES and LEANPDF_MAX_PAGES must be above 0".into());
@@ -74,8 +98,12 @@ impl Config {
 mod tests {
     use super::*;
 
+    /// The settings given, plus LEANPDF_ALLOW_HTTP=true unless a TLS or HTTP setting is given.
     fn with(pairs: &[(&str, &str)]) -> Result<Config, String> {
-        let pairs: Vec<(String, String)> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let mut pairs: Vec<(String, String)> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        if !pairs.iter().any(|(k, _)| k.starts_with("LEANPDF_TLS_") || k == "LEANPDF_ALLOW_HTTP") {
+            pairs.push(("LEANPDF_ALLOW_HTTP".into(), "true".into()));
+        }
         Config::from_lookup(move |k| pairs.iter().find(|(key, _)| key == k).map(|(_, v)| v.clone()))
     }
 
@@ -95,5 +123,20 @@ mod tests {
         assert!(with(&[("LEANPDF_MAX_PAGES", "-3")]).is_err());
         assert!(with(&[("LEANPDF_FONT", "/a.ttf")]).is_err());
         assert!(with(&[("LEANPDF_FONT", "/missing/a.ttf"), ("LEANPDF_BOLD_FONT", "/missing/b.ttf")]).is_err());
+    }
+
+    #[test]
+    fn https_by_default_and_plain_http_only_when_asked() {
+        let err = Config::from_lookup(|_| None).unwrap_err();
+        assert!(err.contains("LEANPDF_TLS_CERT") && err.contains("LEANPDF_ALLOW_HTTP"), "{err}");
+        let c = with(&[("LEANPDF_TLS_CERT", "/tls/cert.pem"), ("LEANPDF_TLS_KEY", "/tls/key.pem")]).unwrap();
+        assert_eq!(c.tls, Some((PathBuf::from("/tls/cert.pem"), PathBuf::from("/tls/key.pem"))));
+        assert!(!c.allow_http);
+        let c = with(&[("LEANPDF_ALLOW_HTTP", "true")]).unwrap();
+        assert!(c.tls.is_none() && c.allow_http);
+        assert!(with(&[("LEANPDF_ALLOW_HTTP", "false")]).is_err());
+        assert!(with(&[("LEANPDF_ALLOW_HTTP", "yes")]).is_err());
+        assert!(with(&[("LEANPDF_TLS_CERT", "/tls/cert.pem")]).is_err());
+        assert!(with(&[("LEANPDF_TLS_KEY", "/tls/key.pem"), ("LEANPDF_ALLOW_HTTP", "true")]).is_err());
     }
 }

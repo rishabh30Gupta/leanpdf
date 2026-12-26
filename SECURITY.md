@@ -87,9 +87,10 @@ These are the security requirements leanpdf is built and tested to meet:
 
 What leanpdf does not do, so you must handle it yourself:
 
-- **The HTTP service has no authentication, no TLS and no rate limiting per client.** Run it on a private
-  network or behind a proxy or ingress that terminates TLS and decides who may call it. Its limits protect the
-  service from one heavy request, not from many callers.
+- **The HTTP service has no authentication and no rate limiting per client.** It serves HTTPS (TLS 1.2 and 1.3)
+  with your certificate, and plain HTTP only if you set `LEANPDF_ALLOW_HTTP=true`. Decide who may call it with a
+  network policy, a private network or a proxy. Its limits protect the service from one heavy request, not from
+  many callers.
 - **It does not sanitise the content.** Text in the HTML appears in the PDF. If the HTML is built from user
   input, escaping that input is the caller's job, as it would be for a web page.
 - **It does not encrypt or sign PDFs**, and it does not remove metadata you put in the document.
@@ -106,8 +107,9 @@ systems, run code, or deny service. The trust boundaries are:
 
 1. **Caller to renderer:** the HTML string, the image bytes and the options passed to `render`. Everything that
    crosses it is treated as untrusted. Options are checked for range; HTML and images are parsed defensively.
-2. **Network to HTTP service:** the request body and query string. The server checks the body size, the
-   option names and values, the text encoding and the content type before rendering.
+2. **Network to HTTP service:** the request body and query string. Traffic is encrypted with TLS 1.2 or 1.3 by
+   default. The server checks the body size, the option names and values and the text encoding before
+   rendering.
 3. **Renderer to PDF reader:** the output. leanpdf writes only the PDF objects it generates itself, and only
    allow-listed link targets, so a document cannot make the reader run script or open local files.
 4. **Source to release:** the build. Releases are built in GitHub Actions from a tagged commit, signed with
@@ -140,3 +142,7 @@ systems, run code, or deny service. The trust boundaries are:
 | Vulnerable dependencies (CWE-1395) | cargo-deny, cargo-audit, OSV-Scanner, Dependabot, Trivy | `.github/workflows/security.yml` |
 | Tampered releases (CWE-494) | Signed checksums, provenance, signed images | RELEASING.md |
 
+## Security reviews
+
+The latest review is [docs/security-review-2026-12.md](docs/security-review-2026-12.md) (December 2026): its
+method, the requirements checked, and its findings and how each was handled.

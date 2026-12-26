@@ -46,7 +46,7 @@ the glyphs used are embedded (`src/font.rs`), which keeps files small and allows
 | Rust library | `src/lib.rs` | `render`, `Options`, `Error`, `page_size` |
 | Command line | `src/main.rs` | reads files, maps flags to `Options`, exit codes 1 (render error) and 2 (usage) |
 | Python module | `src/lib.rs`, `python` feature | `leanpdf.html_to_pdf(...)` through PyO3, built as an abi3 wheel by maturin |
-| HTTP service | `server/` | axum and tokio; a semaphore bounds concurrent renders, each render runs on a blocking thread with a timeout; Prometheus metrics, health and readiness endpoints, a demo page |
+| HTTP service | `server/` | axum and tokio, HTTPS through rustls (aws-lc-rs); a semaphore bounds concurrent renders, each render runs on a blocking thread with a timeout; Prometheus metrics, health and readiness endpoints, a demo page |
 
 All of them call the same `render` function, so they produce the same PDF for the same input and options.
 
