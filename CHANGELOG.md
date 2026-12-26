@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/rishabh30Gupta/leanpdf/compare/v0.1.1...v0.1.2) (2026-12-26)
+
+
+### Security
+
+* merge dependency fixes automatically, rescan published images daily, sign releases ([#8](https://github.com/rishabh30Gupta/leanpdf/issues/8)) ([97c8269](https://github.com/rishabh30Gupta/leanpdf/commit/97c8269e6ed10d872d855d76ae8e119b96bf1f1c))
+
 ## [0.1.1](https://github.com/rishabh30Gupta/leanpdf/compare/v0.1.0...v0.1.1) (2026-12-26)
 
 
