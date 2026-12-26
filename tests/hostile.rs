@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 fn ok_fast(html: &str) -> Vec<u8> {
     let t = Instant::now();
     let pdf = render(html, &Options::default()).expect("renders");
-    assert!(t.elapsed() < Duration::from_secs(10), "took {:?}", t.elapsed());
+    // coverage instrumentation makes rendering several times slower, so the coverage job allows more time
+    let limit = std::env::var("LEANPDF_TEST_TIME_LIMIT_S").ok().and_then(|s| s.parse().ok()).unwrap_or(10);
+    assert!(t.elapsed() < Duration::from_secs(limit), "took {:?}", t.elapsed());
     assert!(pdf.starts_with(b"%PDF-"));
     pdf
 }
@@ -142,7 +144,9 @@ fn one_enormous_cell_is_linear() {
     let html = format!("<table><tr><td>{lines}</td><td style='border:1px solid;background:red'>z</td></tr></table>");
     let t = Instant::now();
     let r = render(&html, &Options::default());
-    assert!(t.elapsed() < Duration::from_secs(10), "took {:?}", t.elapsed());
+    // coverage instrumentation makes rendering several times slower, so the coverage job allows more time
+    let limit = std::env::var("LEANPDF_TEST_TIME_LIMIT_S").ok().and_then(|s| s.parse().ok()).unwrap_or(10);
+    assert!(t.elapsed() < Duration::from_secs(limit), "took {:?}", t.elapsed());
     assert!(r.is_ok() || r == Err(Error::TooManyPages { limit: 50_000 }));
 }
 

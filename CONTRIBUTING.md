@@ -38,7 +38,7 @@ An optional scope goes in brackets, for example `fix(server): ...`.
 **Every new feature and every bug fix comes with a test** that fails without the change and passes with it.
 A pull request that changes behaviour without a test is not merged.
 
-- Layout and CSS behaviour: `tests/layout_rules.rs` and `tests/features.rs`
+- Layout and CSS behaviour: `tests/layout_rules.rs`, `tests/features.rs` and `tests/layout_paths.rs`
 - Whole documents: `tests/render.rs`
 - Hostile or malformed input, and limits: `tests/hostile.rs`
 - The Python binding: `tests/python/test_leanpdf.py`
@@ -48,7 +48,7 @@ A pull request that changes behaviour without a test is not merged.
 Merging into `main` requires these checks, run automatically on every pull request:
 
 - tests on Linux and Windows, and on the minimum supported Rust version
-- line coverage of at least 80% (`cargo llvm-cov`)
+- test coverage of at least 90% of lines and 80% of branches (`cargo llvm-cov`; branches are measured with a pinned nightly)
 - `cargo fmt --check` and Clippy with warnings treated as errors
 - a reproducible build: the same source built twice gives identical binaries
 - a PDF validity check on the examples, and the Python wheel build
