@@ -111,3 +111,35 @@ fn truetype_fonts_are_embedded_as_subsets() {
     let o = Options { font: Some(vec![0; 10]), ..Options::default() };
     assert!(render("x", &o).is_err());
 }
+
+fn xs(html: &str) -> Vec<f32> {
+    text_positions(&render(html, &opts()).unwrap()).into_iter().map(|p| p.0).collect()
+}
+
+#[test]
+fn flex_gap_separates_items() {
+    // 100px items, 30px apart: the second starts 130px after the first
+    let x = xs(r#"<div style="display:flex;gap:30px"><div style="width:100px">a</div><div style="width:100px">b</div></div>"#);
+    assert!((x[1] - x[0] - 130.0 * ZOOM1).abs() < 0.01, "{x:?}");
+    // `gap: row column` uses the column gap; `column-gap` alone works too
+    let two = xs(r#"<div style="display:flex;gap:5px 20px"><div style="width:100px">a</div><div>b</div></div>"#);
+    assert!((two[1] - two[0] - 120.0 * ZOOM1).abs() < 0.01, "{two:?}");
+    let col = xs(r#"<div style="display:flex;column-gap:20px"><div style="width:100px">a</div><div>b</div></div>"#);
+    assert_eq!(two, col);
+}
+
+#[test]
+fn flex_items_shrink_to_make_room_for_the_gap() {
+    // 60% + 40% plus an 18px gap overflow, so both items shrink in proportion, like a browser:
+    // the second item then ends exactly at the container's right edge
+    let page = 595.28 - 2.0 * 28.35; // A4 minus 10 mm margins, in points
+    let w = page / ZOOM1; // the container, in CSS px
+    let html = r#"<div style="display:flex;gap:18px"><div style="width:60%">a</div><div style="width:40%">b</div></div>"#;
+    let x = xs(html);
+    let scale = (w - 18.0) / w;
+    let second = 28.35 + (0.6 * w * scale + 18.0) * ZOOM1;
+    assert!((x[1] - second).abs() < 0.05, "{x:?} vs {second}");
+    // without a gap nothing shrinks: the second item starts right after 60%
+    let x = xs(&html.replace("gap:18px", ""));
+    assert!((x[1] - (28.35 + 0.6 * page)).abs() < 0.05, "{x:?}");
+}

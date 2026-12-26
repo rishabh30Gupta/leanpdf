@@ -148,6 +148,7 @@ How a release is made: [RELEASING.md](RELEASING.md).
 - **CSS:** inline `style`, `<style>` blocks with tag, `.class`, `#id`, descendant and `:first-child` /
   `:last-child` selectors. Properties:
   - `display` (block, inline, flex row, table parts, list-item, none)
+  - `gap` and `column-gap` between flex items (items with set widths shrink to make room, like a browser)
   - `width` and `height` (px, %, em, rem, pt, mm)
   - `margin` (including negative and `auto` centering), with margin collapsing like a browser
   - `float: left|right` and `overflow` start a new block formatting context (the float itself is laid out as a block)
@@ -197,7 +198,7 @@ The aim is a general HTML-to-PDF renderer for documents, safe and small. In roug
 
 1. **Page furniture:** `@page` size and margins, running headers and footers, page numbers ("Page 3 of 12").
 2. **Layout:** floats with text wrapping, `position` (relative, absolute, fixed per page), full flexbox (wrapping,
-   `justify-content`, `align-items`, `gap`) and grid.
+   `justify-content`, `align-items`) and grid.
 3. **Text:** italic and bold-italic faces, `font-family` with several fonts and fallback between them,
    `letter-spacing`, `text-indent`, justified text, `white-space: pre`.
 4. **Selectors:** child (`>`), sibling (`+`, `~`), attribute (`[type=x]`) and `:nth-child()` selectors.
