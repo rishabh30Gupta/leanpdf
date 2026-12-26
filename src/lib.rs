@@ -94,15 +94,18 @@ impl Default for Options {
     }
 }
 
-/// A page size by name (A3, A4, A5, Letter, Legal, Tabloid), in PDF points, portrait.
+/// A page size by name (A3, A4, A5, A6, B5, Letter, Legal, Tabloid, Executive), in PDF points, portrait.
 pub fn page_size(name: &str) -> Option<(f32, f32)> {
     Some(match name.to_ascii_lowercase().as_str() {
         "a3" => (841.89, 1190.55),
         "a4" => (595.28, 841.89),
         "a5" => (419.53, 595.28),
+        "a6" => (297.64, 419.53),
+        "b5" => (498.9, 708.66),
         "letter" => (612.0, 792.0),
         "legal" => (612.0, 1008.0),
         "tabloid" => (792.0, 1224.0),
+        "executive" => (522.0, 756.0),
         _ => return None,
     })
 }
@@ -337,8 +340,9 @@ mod python {
         landscape: bool,
         margin_mm: Option<f32>,
     ) -> PyResult<Bound<'py, PyBytes>> {
-        let (mut page_width, mut page_height) = super::page_size(page_size)
-            .ok_or_else(|| PyValueError::new_err("page_size must be one of A3, A4, A5, Letter, Legal, Tabloid"))?;
+        let (mut page_width, mut page_height) = super::page_size(page_size).ok_or_else(|| {
+            PyValueError::new_err("page_size must be one of A3, A4, A5, A6, B5, Letter, Legal, Tabloid, Executive")
+        })?;
         if landscape {
             std::mem::swap(&mut page_width, &mut page_height);
         }
@@ -498,7 +502,10 @@ mod tests {
         assert_eq!(page_size("LETTER"), Some((612.0, 792.0)));
         assert_eq!(page_size("legal"), Some((612.0, 1008.0)));
         assert_eq!(page_size("Tabloid"), Some((792.0, 1224.0)));
-        assert_eq!(page_size("B5"), None);
+        assert_eq!(page_size("A6"), Some((297.64, 419.53)));
+        assert_eq!(page_size("b5"), Some((498.9, 708.66)));
+        assert_eq!(page_size("Executive"), Some((522.0, 756.0)));
+        assert_eq!(page_size("B9"), None);
     }
 
     #[test]

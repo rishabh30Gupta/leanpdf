@@ -184,7 +184,7 @@ How a release is made: [RELEASING.md](RELEASING.md).
     (Arabic joining, Indic reordering).
   - Lines break at spaces and after a hyphen between letters or digits.
 - **Images:** PNG and JPEG, passed in by the caller.
-- **Pages:** A3, A4, A5, Letter, Legal or Tabloid, portrait or landscape, any margin.
+- **Pages:** A3, A4, A5, A6, B5, Letter, Legal, Tabloid or Executive, portrait or landscape, any margin.
 
 </details>
 
@@ -238,7 +238,7 @@ pdf_bytes = leanpdf.html_to_pdf(
     compression=3,                          # zlib level for page content, 0-10
     font=None, bold_font=None,              # optional TrueType bytes (both or neither): any script they cover
     pixel_snap=False,                       # True: lay out like wkhtmltopdf (see below)
-    page_size="A4",                         # A3, A4, A5, Letter, Legal or Tabloid
+    page_size="A4",                         # A3, A4, A5, A6, B5, Letter, Legal, Tabloid or Executive
     landscape=False,
     margin_mm=None,                         # page margin on every side; default 10 mm
 )

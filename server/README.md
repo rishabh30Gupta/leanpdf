@@ -38,7 +38,7 @@ Options go in the query string. An unknown option is an error, so a typo doesn't
 
 | Option | Values | Default |
 |---|---|---|
-| `page_size` | A3, A4, A5, Letter, Legal, Tabloid | A4 |
+| `page_size` | A3, A4, A5, A6, B5, Letter, Legal, Tabloid, Executive | A4 |
 | `landscape` | true or false | false |
 | `margin_mm` | number | 10 |
 | `zoom` | number; 1 prints like a browser at 100% | 1 |
