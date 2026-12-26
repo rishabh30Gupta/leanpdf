@@ -245,3 +245,27 @@ fn links_are_blue_and_underlined_unless_styled() {
     let page = &pages(&pdf("<style>a { color: black; text-decoration: none }</style><a href='https://example.com/'>link</a>"))[0];
     assert!(!page.contains(" rg") && !page.contains(" l\n"), "{page}");
 }
+
+#[test]
+fn border_style_with_border_width_draws_the_border() {
+    // regression: only the border shorthand drew a border; border-style plus border-width drew nothing
+    let maroon = "0.5019608 0 0 RG";
+    let drawn = |style: &str| {
+        let pdf = render(&format!("<div style='{style}'>x</div>"), &Options::default()).unwrap();
+        pages(&pdf).join("\n").contains(maroon)
+    };
+    assert!(drawn("border-style: solid; border-width: 2px; border-color: maroon"));
+    assert!(drawn("border-width: 2px; border-style: dashed; border-color: maroon"));
+    assert!(drawn("border-style: solid; border-top-width: 1pt; border-top-color: maroon"));
+    // four values, like margin: only the top is drawn
+    assert!(drawn("border-style: solid none none; border-color: maroon"));
+    assert!(drawn("border-style: none solid; border-right-color: maroon"));
+    assert!(!drawn("border-style: none solid; border-top-color: maroon"));
+    // none, a zero width and unknown keywords draw nothing
+    assert!(!drawn("border-style: none; border-width: 2px; border-color: maroon"));
+    assert!(!drawn("border-style: solid; border-width: 0; border-color: maroon"));
+    assert!(!drawn("border-style: wavy; border-color: maroon"));
+    // the shorthand still works, and border-style: none still removes it
+    assert!(drawn("border: 2px solid maroon"));
+    assert!(!drawn("border: 2px solid maroon; border-style: none"));
+}
