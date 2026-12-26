@@ -223,6 +223,19 @@ jobs:
           echo "Dry run: these files would be released"
           ls -l dist
 
+  sign:
+    name: Sign the release
+    needs: [version, github]
+    if: ${{ !cancelled() && needs.github.result == 'success' && needs.version.outputs.publish == 'true' }}
+    permissions:
+      contents: write # to add the signature and provenance files to the release
+      id-token: write # for cosign's keyless signature
+      attestations: read # to fetch the build provenance
+    # the newer $/ form is not understood by actionlint yet
+    uses: ./.github/workflows/sign-release.yml # zizmor: ignore[self-repository]
+    with:
+      tag: ${{ github.ref_name }}
+
   container:
     name: Container image
     needs: [version, github]

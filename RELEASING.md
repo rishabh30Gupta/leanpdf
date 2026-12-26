@@ -23,11 +23,14 @@ Releases are automatic. Nobody bumps versions, writes changelogs, builds or uplo
    `Cargo.toml`, `Cargo.lock`, `version.txt` and `.release-please-manifest.json`, and adds the changes to
    `CHANGELOG.md`.
 
-3. **Merge it when you want to ship.** release-please then creates the `vX.Y.Z` tag and a GitHub release whose
+3. **It merges itself once its checks pass** (see "Automatic merges" below; label it `hold` to wait and merge
+   it yourself). release-please then creates the `vX.Y.Z` tag and a GitHub release whose
    notes are the changelog. The tag starts the [Release workflow](.github/workflows/release.yml), which adds:
    - `leanpdf` and `leanpdf-server` binaries for Linux x86_64 and arm64 (static), macOS arm64 and Windows x86_64
    - Python wheels for the same platforms, plus the source distribution
    - `SHA256SUMS`, with signed build provenance for every file
+   - `SHA256SUMS.sigstore.json`, a cosign signature of `SHA256SUMS`, and `leanpdf-X.Y.Z.intoto.jsonl`, the build
+     provenance as a file ([Sign release](.github/workflows/sign-release.yml))
    - the container image `ghcr.io/rishabh30gupta/leanpdf-server`, tagged `X.Y.Z`, `X.Y` and `latest`, signed
      with cosign
    - the release on PyPI, and on crates.io once that is switched on
@@ -38,6 +41,40 @@ Releases are automatic. Nobody bumps versions, writes changelogs, builds or uplo
 You can still release by hand: set the version in `[workspace.package]` in `Cargo.toml`, run `cargo check`,
 merge, then push a matching `vX.Y.Z` tag. Running the Release workflow by hand (Actions → Release → Run
 workflow) is a dry run: it builds every file and publishes nothing.
+
+## Automatic merges
+
+The [Auto-merge workflow](.github/workflows/auto-merge.yml) runs every hour and turns on GitHub's auto-merge for
+every open Dependabot pull request and for the release pull request. GitHub merges each one as soon as all the
+checks below have passed on it; if any fails, the pull request stays open for a person. So a security advisory
+against a dependency or the base image goes from Dependabot's pull request to a published release with no one
+involved, and only through the same tests and scans as any other change.
+
+- **Stop one:** add the label `hold` before it merges.
+- **What is not automatic:** a vulnerability in leanpdf's own code (CodeQL, fuzzing) needs a fix written by a
+  person, and a dependency update that breaks a check needs one too.
+
+`main` is protected by a ruleset (Settings → Rules → Rulesets → `main`): changes only through pull requests, no
+force pushes or deletion, and these checks must pass, reported by GitHub Actions:
+
+| Workflow | Required checks |
+|---|---|
+| CI | `Tests (ubuntu-latest)`, `Tests (windows-latest)`, `Clippy`, `Minimum Rust version`, `PDF validity`, `Python wheel` |
+| Security | `Advisories, licences, sources (cargo-deny)`, `RustSec advisories (cargo-audit)`, `OSV vulnerability database (OSV-Scanner)`, `New dependencies in this pull request`, `Committed secrets (Gitleaks)`, `Workflow security (zizmor)`, `CodeQL` |
+| PR title | `Conventional title` |
+
+macOS tests run but are not required, because GitHub's macOS runners are sometimes unavailable for hours. The
+container build and the fuzzer run only when the code they cover changes, so they are not required either; they
+still block a merge when they run and fail, because auto-merge waits for every check that runs. If you rename a
+job, update the ruleset, or pull requests will wait for a check that never comes.
+
+## Daily security scans
+
+- [Security](.github/workflows/security.yml): RustSec, OSV and cargo-deny against `Cargo.lock`, every day.
+- [Image scan](.github/workflows/image-scan.yml): Trivy against the published `latest` and `main` images,
+  every day. The server binary is built with cargo-auditable, so the scan covers its Rust crates as well as the
+  base image. Results go to the Security tab; a fixable high or critical finding fails the run and opens an
+  issue labelled `security`, which the next clean scan closes.
 
 ## One-time setup
 
@@ -98,6 +135,9 @@ your profile → Packages → Package settings, and set its visibility to public
 
 ```bash
 sha256sum -c SHA256SUMS --ignore-missing
+cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity-regexp '^https://github.com/rishabh30Gupta/leanpdf/\.github/workflows/sign-release\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
 gh attestation verify leanpdf-0.1.1-x86_64-unknown-linux-musl.tar.gz --owner rishabh30Gupta
 gh attestation verify oci://ghcr.io/rishabh30gupta/leanpdf-server:0.1.1 --owner rishabh30Gupta
 ```

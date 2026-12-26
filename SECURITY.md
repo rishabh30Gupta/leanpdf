@@ -2,8 +2,27 @@
 
 ## Reporting a vulnerability
 
-Please report security problems privately through GitHub's **"Report a vulnerability"** button on the
-repository's Security tab, not in a public issue. Include the input that triggers the problem if you can.
+Please report security problems privately at
+**<https://github.com/rishabh30Gupta/leanpdf/security/advisories/new>** (GitHub's "Report a vulnerability"
+form), not in a public issue. Include the input that triggers the problem if you can.
+
+Once a fix is ready it is released straight away, and the advisory is published with credit to you, unless
+you prefer not to be named.
+
+## Supported versions
+
+Only the latest release gets security fixes. Fixes are released as soon as they are merged: dependency fixes
+are merged and released automatically once every check passes (see RELEASING.md).
+
+## How the project watches for vulnerabilities
+
+- RustSec, OSV and cargo-deny check every dependency daily and on every change.
+- Dependabot opens a pull request as soon as an advisory affects a dependency or the base image.
+- CodeQL scans the code, zizmor the workflows and Gitleaks the history on every change.
+- Trivy scans the container image on every change, and the published images daily. The binary in the image
+  carries its crate list (cargo-auditable), so the scan covers the Rust dependencies too.
+- The renderer is fuzzed weekly and on every change to it.
+- Releases are signed: see "Verify a download" in RELEASING.md.
 
 ## Threat model
 
@@ -37,6 +56,6 @@ leanpdf is meant to render HTML that may contain untrusted text, and it is desig
 | Font files | 64 MiB each; must parse as TrueType with glyf outlines, or rendering stops with an error | font.rs |
 
 - **Memory safety.** The crate contains no `unsafe` code. Dependencies are checked against the RustSec advisory
-  database in CI on every push and weekly.
+  database in CI on every push and daily.
 
 The regression tests for these guarantees are in `tests/hostile.rs`.

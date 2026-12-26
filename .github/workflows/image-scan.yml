@@ -1,0 +1,102 @@
+name: Image scan
+
+# Scans the published images every day, not only when they are built: a vulnerability found tomorrow in the
+# base image or in a Rust crate inside the binary (cargo-auditable lists them) shows up here even if nothing
+# was pushed. Results go to the Security tab. A fixable high or critical finding fails the run and opens an
+# issue, which is closed again by the first clean scan. The fix itself comes from Dependabot (base image digest
+# and crates), whose pull request is merged and released by the Auto-merge workflow.
+
+on:
+  schedule:
+    - cron: "37 5 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: image-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    name: Scan leanpdf-server:${{ matrix.tag }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # latest is the newest release; main is what the next release will ship
+        tag: [latest, main]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write # to upload the scan to code scanning
+      issues: write # to open and close the issue for a finding
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan with Trivy
+        id: scan
+        env:
+          TAG: ${{ matrix.tag }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/leanpdf-server:$TAG"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          # the Trivy image is pinned by digest rather than using a third-party action
+          trivy() {
+            docker run --rm -v "$PWD:/out" -v trivy-cache:/root/.cache \
+              aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 "$@"
+          }
+          trivy image --scanners vuln,secret --format sarif --output /out/trivy.sarif "$image"
+          set +e
+          trivy image --skip-db-update --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed \
+            --exit-code 1 --format table --output /out/findings.txt "$image"
+          status=$?
+          set -e
+          case "$status" in
+            0) echo "found=false" >> "$GITHUB_OUTPUT" ;;
+            1) echo "found=true" >> "$GITHUB_OUTPUT"; cat findings.txt ;;
+            *) echo "::error::Trivy could not scan $image"; exit "$status" ;;
+          esac
+      - name: Upload the scan to code scanning
+        if: always() && hashFiles('trivy.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-published-${{ matrix.tag }}
+      - name: Open, update or close the issue
+        if: steps.scan.outputs.found != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          FOUND: ${{ steps.scan.outputs.found }}
+          IMAGE: ${{ steps.scan.outputs.image }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          export TITLE="Image scan: fixable vulnerabilities in $IMAGE"
+          title=$TITLE
+          issue=$(gh issue list --repo "$REPO" --state open --limit 100 --json number,title \
+            --jq '.[] | select(.title == env.TITLE) | .number' | head -1)
+          if [ "$FOUND" = true ]; then
+            {
+              echo "The daily scan found fixable high or critical vulnerabilities in \`$IMAGE\` ([run]($RUN))."
+              echo
+              echo "Dependabot proposes the fix (a new base image digest or crate version); the Auto-merge"
+              echo "workflow merges and releases it once its checks pass. This issue closes after a clean scan."
+              echo
+              echo '```'
+              head -c 60000 findings.txt
+              echo '```'
+            } > body.md
+            if [ -n "$issue" ]; then
+              gh issue comment "$issue" --repo "$REPO" --body-file body.md
+            else
+              gh label create security --repo "$REPO" --color B60205 \
+                --description "Security finding" 2>/dev/null || true
+              gh issue create --repo "$REPO" --title "$title" --label security --body-file body.md
+            fi
+            echo "::error::fixable high or critical vulnerabilities in $IMAGE"
+            exit 1
+          elif [ -n "$issue" ]; then
+            gh issue close "$issue" --repo "$REPO" --comment "The scan of $IMAGE is clean again ([run]($RUN))."
+          fi

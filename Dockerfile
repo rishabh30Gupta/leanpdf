@@ -12,10 +12,14 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY src src
 COPY server server
+# cargo-auditable embeds the list of crates (and their versions) in the binary, so image scanners such as Trivy
+# can check the Rust dependencies inside the shipped image, not only the base image
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    cargo install --locked cargo-auditable@0.7.8
 # musl links statically: the binary needs nothing from the base image
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --locked --release -p leanpdf-server \
+    cargo auditable build --locked --release -p leanpdf-server \
     && cp target/release/leanpdf-server /leanpdf-server
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5

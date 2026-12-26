@@ -1,22 +1,65 @@
 version: 2
+# Security updates (for a published advisory) are opened as soon as the advisory appears, whatever the schedule
+# below says. The weekly version updates are grouped, so each ecosystem gives at most one pull request a week,
+# and wait out a cooldown: a new upstream version is proposed only once it is a week old (a month for a major
+# version), so a hijacked release is usually found and pulled before it could be merged here automatically.
+# Security updates have no cooldown.
+# The Auto-merge workflow merges these once every required check passes; fix: titles then make a release.
 updates:
   # commit prefixes follow Conventional Commits, so release-please turns dependency updates into releases
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
     commit-message:
       prefix: "fix(deps)"
+    groups:
+      crates:
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
     commit-message:
       prefix: "ci"
+    groups:
+      actions:
+        patterns: ["*"]
   # base images in the Dockerfile, pinned by digest
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
     commit-message:
       prefix: "fix(docker)"
+  # the benchmark image is not shipped: its updates do not make a release
+  - package-ecosystem: docker
+    directory: /bench
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+    commit-message:
+      prefix: "chore(bench)"
+  - package-ecosystem: pip
+    directory: /bench
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+    commit-message:
+      prefix: "chore(bench)"
+    groups:
+      bench-python:
+        patterns: ["*"]
