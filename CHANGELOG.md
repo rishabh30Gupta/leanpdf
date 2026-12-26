@@ -1,0 +1,8 @@
+# Changelog
+
+## [0.1.1](https://github.com/rishabh30Gupta/leanpdf/compare/v0.1.0...v0.1.1) (2026-12-26)
+
+
+### Fixes
+
+* **layout:** honour gap between flex items ([#6](https://github.com/rishabh30Gupta/leanpdf/issues/6)) ([6ea9842](https://github.com/rishabh30Gupta/leanpdf/commit/6ea98421876f11775146017bf515a83af34831e7))
