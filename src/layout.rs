@@ -1686,6 +1686,130 @@ fn webkit_widths(fixed: &[Option<f32>], minw: &[f32], maxw: &[f32], w: f32, z: f
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn winansi_maps_cp1252_and_replaces_the_rest() {
+        let mut out = Vec::new();
+        to_winansi("A\u{e9}\u{a0}~", &mut out);
+        assert_eq!(out, [b'A', 0xE9, 0xA0, b'~']);
+        let specials = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ";
+        let codes = [
+            0x80, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0x88, 0x89, 0x8A, 0x8B, 0x8C, 0x8E, 0x91, 0x92, 0x93, 0x94, 0x95,
+            0x96, 0x97, 0x98, 0x99, 0x9A, 0x9B, 0x9C, 0x9E, 0x9F,
+        ];
+        out.clear();
+        to_winansi(specials, &mut out);
+        assert_eq!(out, codes);
+        out.clear();
+        to_winansi("\t\n\r\u{3b1}\u{1f600}\u{7f}", &mut out);
+        assert_eq!(out, b"   ???");
+    }
+
+    #[test]
+    fn hyphens_between_letters_or_digits_allow_a_break() {
+        let p = |w: &'static str| hyphen_pieces(w).collect::<Vec<_>>();
+        assert_eq!(p("2026-11-03"), ["2026-", "11-", "03"]);
+        assert_eq!(p("well-known"), ["well-", "known"]);
+        assert_eq!(p("-x"), ["-x"]);
+        assert_eq!(p("x-"), ["x-"]);
+        assert_eq!(p("a--b"), ["a--b"]);
+        assert_eq!(p("a"), ["a"]);
+        assert!(p("").is_empty());
+    }
+
+    #[test]
+    fn text_transforms() {
+        assert_eq!(transform("Ab c", Transform::None), "Ab c");
+        assert_eq!(transform("Ab c", Transform::Upper), "AB C");
+        assert_eq!(transform("Ab C", Transform::Lower), "ab c");
+        assert_eq!(transform("hello big  world-wide 3d", Transform::Capitalize), "Hello Big  World-wide 3d");
+        assert_eq!(transform("\u{e9}t\u{e9}", Transform::Capitalize), "\u{c9}t\u{e9}");
+    }
+
+    #[test]
+    fn only_web_and_mail_links_are_kept() {
+        assert_eq!(safe_uri(" https://example.com/a ").as_deref(), Some("https://example.com/a"));
+        assert_eq!(safe_uri("HTTP://EXAMPLE.COM").as_deref(), Some("HTTP://EXAMPLE.COM"));
+        assert_eq!(safe_uri("mailto:someone@example.com").as_deref(), Some("mailto:someone@example.com"));
+        assert_eq!(safe_uri("javascript:alert(1)"), None);
+        assert_eq!(safe_uri("file:///etc/passwd"), None);
+        assert_eq!(safe_uri("/relative/path"), None);
+        assert_eq!(safe_uri("https://example.com/\nx"), None);
+        assert_eq!(safe_uri(&format!("https://example.com/{}", "a".repeat(2100))), None);
+    }
+
+    #[test]
+    fn list_markers() {
+        assert_eq!(marker_text(ListStyle::None, 3), "");
+        for s in [ListStyle::Disc, ListStyle::Circle, ListStyle::Square] {
+            assert_eq!(marker_text(s, 3), "\u{2022}");
+        }
+        assert_eq!(marker_text(ListStyle::Decimal, -2), "-2.");
+        assert_eq!(marker_text(ListStyle::LowerAlpha, 1), "a.");
+        assert_eq!(marker_text(ListStyle::LowerAlpha, 26), "z.");
+        assert_eq!(marker_text(ListStyle::LowerAlpha, 27), "aa.");
+        assert_eq!(marker_text(ListStyle::UpperAlpha, 703), "AAA.");
+        assert_eq!(marker_text(ListStyle::UpperAlpha, 0), "0.");
+        assert_eq!(marker_text(ListStyle::LowerRoman, 4), "iv.");
+        assert_eq!(marker_text(ListStyle::LowerRoman, 1994), "mcmxciv.");
+        assert_eq!(marker_text(ListStyle::UpperRoman, 3999), "MMMCMXCIX.");
+        assert_eq!(marker_text(ListStyle::UpperRoman, 4000), "4000.");
+        assert_eq!(marker_text(ListStyle::LowerRoman, 0), "0.");
+    }
+
+    #[test]
+    fn webkit_column_widths_are_whole_pixels_that_fill_the_table() {
+        // room to spare: shared by max-content, the rest spread from the last column
+        let w = webkit_widths(&[None, None], &[10.0, 10.0], &[30.0, 90.0], 241.0, 1.0);
+        assert_eq!(w, [60.0, 181.0]);
+        // an explicit width is kept, and never below the column's minimum
+        let w = webkit_widths(&[Some(50.0), Some(5.0), None], &[0.0, 20.0, 10.0], &[0.0, 0.0, 10.0], 100.0, 1.0);
+        assert_eq!(w, [50.0, 20.0, 30.0]);
+        // too narrow: auto columns give width back from the last one, down to their minimum
+        let w = webkit_widths(&[None, None], &[40.0, 40.0], &[100.0, 100.0], 100.0, 1.0);
+        assert_eq!(w.iter().sum::<f32>(), 100.0);
+        assert!(w.iter().all(|&v| v >= 40.0), "{w:?}");
+        // even the minimums do not fit: they are all the columns get
+        assert_eq!(webkit_widths(&[None, None], &[80.0, 80.0], &[90.0, 90.0], 100.0, 1.0), [80.0, 80.0]);
+        // no content at all: the room is spread evenly
+        assert_eq!(webkit_widths(&[None, None, None], &[0.0; 3], &[0.0; 3], 90.0, 1.0), [30.0, 30.0, 30.0]);
+        // device pixels at zoom 2 are half a CSS px
+        let w = webkit_widths(&[None], &[0.0], &[10.25], 10.5, 2.0);
+        assert_eq!(w, [10.5]);
+        assert!(webkit_widths(&[], &[], &[], 100.0, 1.0).is_empty());
+    }
+
+    #[test]
+    fn box_decorations() {
+        let d = Deco {
+            x0: 0.0,
+            x1: 100.0,
+            top: 0.0,
+            bg: Some(Rgb(1, 2, 3)),
+            sides: [Some((3.0, Rgb::BLACK)), Some((1.0, Rgb::BLACK)), Some((1.0, Rgb::BLACK)), None],
+            z: 7,
+        };
+        let ops = d.ops(10.0, 50.0, true, false);
+        // background, top border moved inside by half its extra width, right border; no bottom border
+        assert_eq!(ops.len(), 3);
+        assert!(matches!(ops[0], Op::Rect { y: 10.0, h: 40.0, w: 100.0, z: 7, .. }));
+        assert!(matches!(ops[1], Op::Line { y1: 11.0, y2: 11.0, width: 3.0, .. }));
+        assert!(matches!(ops[2], Op::Line { x1: 100.0, y1: 10.0, y2: 50.0, .. }));
+        let ops = d.ops(50.0, 10.0, false, true);
+        assert!(matches!(ops[0], Op::Rect { h: 0.0, .. }));
+        assert!(matches!(ops[1], Op::Line { y1: 10.0, x1: 0.0, x2: 100.0, .. }));
+        assert_eq!(of_width(Len::Pct(10.0), 300.0), Len::Px(30.0));
+        assert_eq!(of_width(Len::Auto, 300.0), Len::Auto);
+    }
+
+    #[test]
+    fn collapsed_margins() {
+        let m = Margin::of(10.0).join(Margin::of(-4.0)).join(Margin::of(6.0)).join(Margin::of(-9.0));
+        assert_eq!(m.get(), 1.0);
+        assert_eq!(Margin::default().get(), 0.0);
+    }
+
     #[test]
     fn layout_types_stay_small() {
         // made per drawing operation and per row: keep them from growing by accident

@@ -368,3 +368,146 @@ mod python {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn png(color: png::ColorType, depth: png::BitDepth, w: u32, h: u32, data: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut enc = png::Encoder::new(&mut out, w, h);
+        enc.set_color(color);
+        enc.set_depth(depth);
+        enc.write_header().unwrap().write_image_data(data).unwrap();
+        out
+    }
+
+    /// The RGB samples of a decoded PNG.
+    fn rgb(img: &pdf::Image) -> Vec<u8> {
+        match &img.data {
+            pdf::ImageData::Flate { data, gray } => {
+                assert!(!gray);
+                miniz_oxide::inflate::decompress_to_vec_zlib(data).unwrap()
+            }
+            pdf::ImageData::Jpeg { .. } => panic!("not a PNG"),
+        }
+    }
+
+    #[test]
+    fn pngs_of_every_colour_type_become_rgb_on_white() {
+        use png::{BitDepth::*, ColorType::*};
+        let i = decode_png(&png(Rgb, Eight, 2, 1, &[1, 2, 3, 4, 5, 6]), 100).unwrap();
+        assert_eq!((i.width, i.height, rgb(&i)), (2, 1, vec![1, 2, 3, 4, 5, 6]));
+        // alpha: composited on white (opaque, transparent)
+        let i = decode_png(&png(Rgba, Eight, 2, 1, &[10, 20, 30, 255, 10, 20, 30, 0]), 100).unwrap();
+        assert_eq!(rgb(&i), [10, 20, 30, 255, 255, 255]);
+        let i = decode_png(&png(Grayscale, Eight, 2, 1, &[0, 200]), 100).unwrap();
+        assert_eq!(rgb(&i), [0, 0, 0, 200, 200, 200]);
+        let i = decode_png(&png(GrayscaleAlpha, Eight, 2, 1, &[0, 255, 0, 0]), 100).unwrap();
+        assert_eq!(rgb(&i), [0, 0, 0, 255, 255, 255]);
+        // 1-bit grey is expanded to 8 bits
+        let i = decode_png(&png(Grayscale, One, 8, 1, &[0b1000_0000]), 100).unwrap();
+        assert_eq!(rgb(&i)[..6], [255, 255, 255, 0, 0, 0]);
+        // too many pixels, and not a PNG at all
+        assert!(decode_png(&png(Rgb, Eight, 2, 1, &[0; 6]), 1).is_none());
+        assert!(decode_png(b"GIF89a", 100).is_none());
+        assert!(decode_image(b"", 100).is_none());
+    }
+
+    /// A JPEG header: SOI, an APP0 segment, padding, then a frame header with this marker.
+    fn jpeg(sof: u8, w: u16, h: u16, components: u8) -> Vec<u8> {
+        let mut d = vec![0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 0, 0, 0xFF];
+        d.extend_from_slice(&[0xFF, sof, 0, 8, 8]);
+        d.extend_from_slice(&h.to_be_bytes());
+        d.extend_from_slice(&w.to_be_bytes());
+        d.push(components);
+        d
+    }
+
+    #[test]
+    fn jpeg_frame_headers() {
+        for sof in [0xC0, 0xC1, 0xC2] {
+            let i = decode_image(&jpeg(sof, 30, 20, 3), 1000).unwrap();
+            assert_eq!((i.width, i.height), (30, 20));
+            assert!(matches!(i.data, pdf::ImageData::Jpeg { components: 3, .. }));
+        }
+        assert!(matches!(
+            jpeg_info(&jpeg(0xC0, 1, 1, 1), 10).unwrap().data,
+            pdf::ImageData::Jpeg { components: 1, .. }
+        ));
+        assert!(matches!(
+            jpeg_info(&jpeg(0xC0, 1, 1, 4), 10).unwrap().data,
+            pdf::ImageData::Jpeg { components: 4, .. }
+        ));
+        // DHT is not a frame header: no frame follows
+        assert!(jpeg_info(&jpeg(0xC4, 1, 1, 3), 10).is_none());
+        assert!(jpeg_info(&jpeg(0xC0, 0, 1, 3), 10).is_none());
+        assert!(jpeg_info(&jpeg(0xC0, 1, 0, 3), 10).is_none());
+        assert!(jpeg_info(&jpeg(0xC0, 100, 100, 3), 10).is_none());
+        assert!(jpeg_info(&jpeg(0xC0, 1, 1, 2), 10).is_none());
+        // a frame header cut short, a byte that is not a marker, and no frame at all
+        let mut cut = jpeg(0xC0, 1, 1, 3);
+        cut.truncate(cut.len() - 3);
+        assert!(jpeg_info(&cut, 10).is_none());
+        assert!(jpeg_info(&[0xFF, 0xD8, 0x00, 0x00, 0x00, 0x00], 10).is_none());
+        assert!(jpeg_info(&[0xFF, 0xD8, 0xFF, 0xD9], 10).is_none());
+    }
+
+    #[test]
+    fn options_are_checked() {
+        let bad = |o: Options| match check("", &o) {
+            Err(Error::InvalidOptions(why)) => why,
+            other => panic!("{other:?}"),
+        };
+        let d = Options::default;
+        assert!(bad(Options { zoom: 0.0, ..d() }).contains("zoom"));
+        assert!(bad(Options { zoom: f32::NAN, ..d() }).contains("zoom"));
+        assert!(bad(Options { zoom: 21.0, ..d() }).contains("zoom"));
+        assert!(bad(Options { page_width: -1.0, ..d() }).contains("page size"));
+        assert!(bad(Options { page_height: f32::INFINITY, ..d() }).contains("page size"));
+        assert!(bad(Options { page_width: 20_000.0, ..d() }).contains("page size"));
+        assert!(bad(Options { page_height: 20_000.0, ..d() }).contains("page size"));
+        assert!(bad(Options { margin: -1.0, ..d() }).contains("margins"));
+        assert!(bad(Options { margin: f32::NAN, ..d() }).contains("margins"));
+        assert!(bad(Options { margin: 297.5, ..d() }).contains("margins"));
+        assert!(bad(Options { page_width: 100.0, margin: 49.6, ..d() }).contains("margins"));
+        assert!(bad(Options { compression: 11, ..d() }).contains("compression"));
+        assert_eq!(
+            check("abcd", &Options { max_input_bytes: 3, ..d() }),
+            Err(Error::InputTooLarge { bytes: 4, limit: 3 })
+        );
+        assert_eq!(check("abc", &Options { max_input_bytes: 3, ..d() }), Ok(()));
+    }
+
+    #[test]
+    fn errors_explain_themselves() {
+        assert_eq!(Error::InvalidOptions("x").to_string(), "invalid options: x");
+        assert_eq!(Error::InputTooLarge { bytes: 5, limit: 4 }.to_string(), "HTML is 5 bytes, over the limit of 4");
+        assert_eq!(Error::TooManyPages { limit: 3 }.to_string(), "document needs more than 3 pages");
+        assert!(Error::BadImage("a.png".into()).to_string().contains("\"a.png\""));
+        assert!(Error::BadFont.to_string().contains("TrueType"));
+        let e: Box<dyn std::error::Error> = Box::new(Error::BadFont);
+        assert!(e.source().is_none());
+    }
+
+    #[test]
+    fn page_sizes_by_name() {
+        assert_eq!(page_size("A3"), Some((841.89, 1190.55)));
+        assert_eq!(page_size("a4"), Some((595.28, 841.89)));
+        assert_eq!(page_size("A5"), Some((419.53, 595.28)));
+        assert_eq!(page_size("LETTER"), Some((612.0, 792.0)));
+        assert_eq!(page_size("legal"), Some((612.0, 1008.0)));
+        assert_eq!(page_size("Tabloid"), Some((792.0, 1224.0)));
+        assert_eq!(page_size("B5"), None);
+    }
+
+    #[test]
+    fn titles() {
+        let t = |html: &str| title(dom::Doc::parse(html).root());
+        assert_eq!(t("<html><head><title>  A \n  title </title></head></html>").as_deref(), Some("A title"));
+        assert_eq!(t("<title>Bare</title><p>x</p>").as_deref(), Some("Bare"));
+        assert_eq!(t("<title>   </title>"), None);
+        assert_eq!(t("<body><div><title>not in head</title></div></body>"), None);
+        assert_eq!(t(&format!("<title>{}</title>", "x".repeat(600))).map(|s| s.len()), Some(500));
+    }
+}

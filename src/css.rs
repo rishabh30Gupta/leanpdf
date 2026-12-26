@@ -1041,3 +1041,414 @@ pub fn ua_defaults(tag: &str, s: &mut Style) {
         _ => {}
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The style a declaration list gives an element whose parent has the root style.
+    fn styled(decls: &str) -> Style {
+        let mut s = Style::root().inherit();
+        for d in parse_decls(decls) {
+            apply(&mut s, &d);
+        }
+        s
+    }
+
+    fn el<'a>(tag: &'a str, id: &'a str, class: &'a str) -> ElemInfo<'a> {
+        ElemInfo { tag, id: id.into(), class: class.into(), first: false, last: false }
+    }
+
+    #[test]
+    fn every_property_name_round_trips() {
+        let names = [
+            "display",
+            "width",
+            "height",
+            "margin",
+            "margin-top",
+            "margin-right",
+            "margin-bottom",
+            "margin-left",
+            "padding",
+            "padding-top",
+            "padding-right",
+            "padding-bottom",
+            "padding-left",
+            "border",
+            "border-top",
+            "border-right",
+            "border-bottom",
+            "border-left",
+            "border-style",
+            "border-width",
+            "border-color",
+            "border-top-color",
+            "border-right-color",
+            "border-bottom-color",
+            "border-left-color",
+            "border-top-width",
+            "border-right-width",
+            "border-bottom-width",
+            "border-left-width",
+            "color",
+            "background-color",
+            "background",
+            "vertical-align",
+            "line-height",
+            "white-space",
+            "text-transform",
+            "text-decoration",
+            "text-decoration-line",
+            "list-style-type",
+            "list-style",
+            "page-break-before",
+            "break-before",
+            "page-break-after",
+            "break-after",
+            "text-align",
+            "font-weight",
+            "font-size",
+            "page-break-inside",
+            "break-inside",
+            "float",
+            "overflow",
+            "overflow-y",
+            "gap",
+            "column-gap",
+        ];
+        for n in names {
+            let p = Prop::from_name(n).unwrap_or_else(|| panic!("{n} is not known"));
+            assert_eq!(p.name(), n);
+        }
+        assert_eq!(Prop::from_name("font-family"), None);
+        // unknown properties and declarations without a colon are dropped
+        assert!(parse_decls("font-family: serif; nonsense; color red").is_empty());
+    }
+
+    #[test]
+    fn lengths_in_every_unit() {
+        let p = |v: &str| parse_len(v, 20.0);
+        assert_eq!(p("auto"), Some(Len::Auto));
+        assert_eq!(p("10px"), Some(Len::Px(10.0)));
+        assert_eq!(p("50%"), Some(Len::Pct(50.0)));
+        assert_eq!(p("2rem"), Some(Len::Px(32.0)));
+        assert_eq!(p("2em"), Some(Len::Px(40.0)));
+        assert_eq!(p("12pt"), Some(Len::Px(16.0)));
+        assert_eq!(p("25.4mm"), Some(Len::Px(96.0)));
+        assert_eq!(p(" 7 "), Some(Len::Px(7.0)));
+        assert_eq!(p("NaNpx"), None);
+        assert_eq!(p("infpx"), None);
+        assert_eq!(p("wide"), None);
+        // clamped either way
+        assert_eq!(p("1e9px"), Some(Len::Px(MAX_LEN)));
+        assert_eq!(p("-1e9px"), Some(Len::Px(-MAX_LEN)));
+        assert_eq!(p("5000%"), Some(Len::Pct(1000.0)));
+        assert_eq!(Len::Pct(50.0).resolve(300.0), Some(150.0));
+        assert_eq!(Len::Auto.or_zero(300.0), 0.0);
+    }
+
+    #[test]
+    fn colours_in_every_notation() {
+        assert_eq!(parse_color("#f00"), Some(Some(Rgb(255, 0, 0))));
+        assert_eq!(parse_color("#0f08"), Some(Some(Rgb(0, 255, 0))));
+        assert_eq!(parse_color("#0f00"), Some(None));
+        assert_eq!(parse_color("#102030"), Some(Some(Rgb(16, 32, 48))));
+        assert_eq!(parse_color("#10203080"), Some(Some(Rgb(16, 32, 48))));
+        assert_eq!(parse_color("#10203000"), Some(None));
+        assert_eq!(parse_color("#12345"), None);
+        assert_eq!(parse_color("#ggg"), None);
+        assert_eq!(parse_color("rgb(1, 2, 3)"), Some(Some(Rgb(1, 2, 3))));
+        assert_eq!(parse_color("rgb(100% 0% 50%)"), Some(Some(Rgb(255, 0, 128))));
+        assert_eq!(parse_color("rgb(300, -5, 0)"), Some(Some(Rgb(255, 0, 0))));
+        assert_eq!(parse_color("rgba(1, 2, 3, 0.5)"), Some(Some(Rgb(1, 2, 3))));
+        assert_eq!(parse_color("rgba(1, 2, 3, 0)"), Some(None));
+        assert_eq!(parse_color("rgb(1 2 3 / 0%)"), Some(None));
+        assert_eq!(parse_color("rgb(1 2 3 / 40%)"), Some(Some(Rgb(1, 2, 3))));
+        assert_eq!(parse_color("rgba(1, 2, 3, x)"), None);
+        assert_eq!(parse_color("rgba(1, 2, 3, x%)"), None);
+        assert_eq!(parse_color("rgb(1, 2)"), None);
+        assert_eq!(parse_color("rgb(a, 2, 3)"), None);
+        assert_eq!(parse_color("rgb(a%, 2, 3)"), None);
+        assert_eq!(parse_color("rgb(inf, 2, 3)"), None);
+        assert_eq!(parse_color("transparent"), Some(None));
+        assert_eq!(parse_color("grey"), parse_color("gray"));
+        assert_eq!(parse_color("cyan"), Some(Some(Rgb(0, 255, 255))));
+        assert_eq!(parse_color("chartreuse"), None);
+    }
+
+    #[test]
+    fn values_split_outside_parentheses() {
+        assert_eq!(split_values("1px  solid rgb(0, 0, 0) "), vec!["1px", "solid", "rgb(0, 0, 0)"]);
+        assert!(split_values("   ").is_empty());
+    }
+
+    #[test]
+    fn border_shorthands() {
+        let s = styled("border: 2px dashed red");
+        assert_eq!(s.border, [true; 4]);
+        assert_eq!(s.border_width, [2.0; 4]);
+        assert_eq!(s.border_color, [Rgb(255, 0, 0); 4]);
+        // no colour: the text colour; no width: 1px
+        let s = styled("color: blue; border-top: solid");
+        assert_eq!(s.border, [true, false, false, false]);
+        assert_eq!((s.border_width[0], s.border_color[0]), (1.0, Rgb(0, 0, 255)));
+        let s = styled("border-right: thick solid; border-bottom: medium solid; border-left: thin solid");
+        assert_eq!(s.border, [false, true, true, true]);
+        assert_eq!(s.border_width, [1.0, 5.0, 3.0, 1.0]);
+        // widths depending on the font size are worked out when applied
+        let s = styled("font-size: 10px; border: 0.5em solid");
+        assert_eq!(s.border_width, [5.0; 4]);
+        // off: none, hidden, 0, a 0 width, a transparent colour
+        for off in ["none", "hidden solid", "0", "0px solid", "solid 0", "1px solid transparent", ""] {
+            assert_eq!(styled(&format!("border: {off}")).border, [false; 4], "{off}");
+        }
+        // capped widths
+        assert_eq!(styled("border: 1000px solid").border_width, [100.0; 4]);
+        assert_eq!(styled("border: -3px solid").border_width, [0.0; 4]);
+        assert_eq!(border_width("50%", 16.0), None);
+    }
+
+    #[test]
+    fn border_longhands() {
+        let s = styled("border-style: solid none dotted");
+        assert_eq!(s.border, [true, false, true, false]);
+        // an unknown keyword drops the whole declaration
+        assert_eq!(styled("border-style: solid wavy").border, [false; 4]);
+        let s = styled("border-style: solid; border-width: 2px 0 thick");
+        assert_eq!(s.border_width, [2.0, 0.0, 5.0, 0.0]);
+        assert_eq!(s.border, [true, false, true, false]);
+        // a zero width turns the side off even when the style comes after
+        assert_eq!(styled("border-width: 0 1px; border-style: solid").border, [false, true, false, true]);
+        assert_eq!(styled("border-width: wide").border_width, [1.0; 4]);
+        let s = styled("border-color: red green blue white");
+        assert_eq!(s.border_color, [Rgb(255, 0, 0), Rgb(0, 128, 0), Rgb(0, 0, 255), Rgb(255, 255, 255)]);
+        // transparent is drawn as white
+        assert_eq!(styled("border-color: transparent").border_color, [Rgb(255, 255, 255); 4]);
+        let s = styled("border-left-color: red; border-bottom-color: #00f; border-top-color: nope");
+        assert_eq!(s.border_color, [Rgb::BLACK, Rgb::BLACK, Rgb(0, 0, 255), Rgb(255, 0, 0)]);
+        let s = styled("border: solid; border-right-width: 4px; border-top-width: 0; border-left-width: bad");
+        assert_eq!(s.border_width, [0.0, 4.0, 1.0, 1.0]);
+        assert_eq!(s.border, [false, true, true, true]);
+    }
+
+    #[test]
+    fn box_properties() {
+        let s = styled("margin: 1px 2px 3px; padding: 4px 5px");
+        assert_eq!(s.margin, [Len::Px(1.0), Len::Px(2.0), Len::Px(3.0), Len::Px(2.0)]);
+        assert_eq!(s.padding, [4.0, 5.0, 4.0, 5.0]);
+        let s = styled("margin: 1px 2px 3px 4px 5px; padding: 1px 2px 3px 4px");
+        assert_eq!(s.margin, [Len::Px(1.0), Len::Px(2.0), Len::Px(3.0), Len::Px(4.0)]);
+        assert_eq!(s.padding, [1.0, 2.0, 3.0, 4.0]);
+        // nothing usable: unchanged
+        assert_eq!(styled("margin: x; padding: y").padding, [0.0; 4]);
+        let s = styled("margin-top: 1px; margin-right: auto; margin-bottom: 10%; margin-left: 2em");
+        assert_eq!(s.margin, [Len::Px(1.0), Len::Auto, Len::Pct(10.0), Len::Px(32.0)]);
+        let s = styled("padding-top: 1px; padding-right: 2px; padding-bottom: 3px; padding-left: 4px");
+        assert_eq!(s.padding, [1.0, 2.0, 3.0, 4.0]);
+        // percentages and junk give no padding
+        assert_eq!(styled("padding-left: 10%; padding-top: junk").padding, [0.0; 4]);
+        let s = styled("width: 50%; height: 2em");
+        assert_eq!((s.width, s.height), (Len::Pct(50.0), Len::Px(32.0)));
+        assert_eq!(styled("width: junk").width, Len::Auto);
+    }
+
+    #[test]
+    fn display_and_flow_properties() {
+        let d = |v: &str| styled(&format!("display: {v}")).display;
+        assert_eq!(d("none"), Display::None);
+        assert_eq!(d("inline-block"), Display::Inline);
+        assert_eq!(d("-webkit-box"), Display::Flex);
+        assert_eq!(d("table"), Display::Table);
+        assert_eq!(d("table-row"), Display::Row);
+        assert_eq!(d("table-cell"), Display::Cell);
+        assert_eq!(d("list-item"), Display::Block);
+        assert_eq!(d("grid"), Display::Block);
+        assert!(styled("float: left").bfc);
+        assert!(!styled("float: none").bfc);
+        assert!(styled("overflow: hidden").bfc);
+        assert!(styled("overflow-y: auto").bfc);
+        assert!(!styled("overflow: visible").bfc);
+        assert!(styled("page-break-inside: avoid").avoid_break);
+        assert!(styled("break-inside: avoid-page").avoid_break);
+        assert!(styled("break-before: page").break_before);
+        assert!(!styled("page-break-before: auto").break_before);
+        assert!(styled("page-break-after: always").break_after);
+        assert!(styled("break-after: left").break_after);
+        let g = |v: &str| styled(v).gap;
+        assert_eq!(g("gap: 10px 20px"), Len::Px(20.0));
+        assert_eq!(g("gap: normal"), Len::Px(0.0));
+        assert_eq!(g("column-gap: 5%"), Len::Pct(5.0));
+        assert_eq!(g("column-gap: -5%"), Len::Pct(0.0));
+        assert_eq!(g("column-gap: -5px"), Len::Px(0.0));
+        assert_eq!(g("gap: 4px; gap: auto"), Len::Px(4.0));
+    }
+
+    #[test]
+    fn text_properties() {
+        let s = styled("color: red; color: nonsense; color: transparent");
+        assert_eq!(s.color, Rgb(255, 0, 0));
+        assert_eq!(styled("background-color: #eee").background, Some(Rgb(238, 238, 238)));
+        assert_eq!(styled("background-color: #eee; background-color: bad").background, Some(Rgb(238, 238, 238)));
+        assert_eq!(styled("background: url(x.png) no-repeat #abc").background, Some(Rgb(170, 187, 204)));
+        assert_eq!(styled("background: red; background: none").background, None);
+        assert_eq!(styled("background: red; background: transparent").background, None);
+        assert_eq!(styled("background: red; background: url(x.png)").background, Some(Rgb(255, 0, 0)));
+        let v = |v: &str| styled(&format!("vertical-align: {v}")).valign;
+        assert_eq!(v("text-top"), VAlign::Top);
+        assert_eq!(v("bottom"), VAlign::Bottom);
+        assert_eq!(v("middle"), VAlign::Middle);
+        assert_eq!(v("baseline"), VAlign::Middle);
+        let lh = |v: &str| styled(&format!("font-size: 20px; line-height: {v}")).line_height;
+        assert_eq!(lh("normal"), LineHeight::Normal);
+        assert_eq!(lh("1.5"), LineHeight::Factor(1.5));
+        assert_eq!(lh("500"), LineHeight::Factor(100.0));
+        assert_eq!(lh("30px"), LineHeight::Px(30.0));
+        assert_eq!(lh("150%"), LineHeight::Px(30.0));
+        assert_eq!(lh("-2"), LineHeight::Normal);
+        assert_eq!(lh("-2px"), LineHeight::Normal);
+        let s = styled("line-height: 2");
+        assert_eq!(s.line_px(10.0), Some(20.0));
+        assert_eq!(styled("line-height: 7px").line_px(10.0), Some(7.0));
+        assert_eq!(styled("").line_px(10.0), None);
+        assert!(styled("white-space: pre").nowrap);
+        assert!(!styled("white-space: nowrap; white-space: normal").nowrap);
+        let t = |v: &str| styled(&format!("text-transform: uppercase; text-transform: {v}")).transform;
+        assert_eq!(t("lowercase"), Transform::Lower);
+        assert_eq!(t("capitalize"), Transform::Capitalize);
+        assert_eq!(t("none"), Transform::None);
+        assert_eq!(t("full-width"), Transform::Upper);
+        assert!(styled("text-decoration-line: underline").underline);
+        assert!(!styled("text-decoration: underline; text-decoration: none").underline);
+        assert!(styled("text-decoration: underline; text-decoration: overline").underline);
+        let a = |v: &str| styled(&format!("text-align: center; text-align: {v}")).align;
+        assert_eq!(a("end"), Align::Right);
+        assert_eq!(a("justify"), Align::Left);
+        assert_eq!(a("start"), Align::Left);
+        assert_eq!(a("inherit"), Align::Center);
+        assert!(styled("font-weight: bolder").bold);
+        assert!(styled("font-weight: 700").bold);
+        assert!(!styled("font-weight: 500").bold);
+        assert_eq!(styled("font-size: 150%").size, 24.0);
+        assert_eq!(styled("font-size: 2em").size, 32.0);
+        assert_eq!(styled("font-size: 99999px").size, MAX_FONT);
+        assert_eq!(styled("font-size: auto").size, 16.0);
+    }
+
+    #[test]
+    fn list_styles() {
+        let l = |v: &str| styled(&format!("list-style: {v}")).list_style;
+        assert_eq!(l("none"), ListStyle::None);
+        assert_eq!(l("circle inside"), ListStyle::Circle);
+        assert_eq!(l("square"), ListStyle::Square);
+        assert_eq!(l("decimal"), ListStyle::Decimal);
+        assert_eq!(l("lower-latin"), ListStyle::LowerAlpha);
+        assert_eq!(l("upper-alpha"), ListStyle::UpperAlpha);
+        assert_eq!(l("lower-roman"), ListStyle::LowerRoman);
+        assert_eq!(l("outside upper-roman"), ListStyle::UpperRoman);
+        assert_eq!(styled("list-style-type: square; list-style-type: georgian").list_style, ListStyle::Square);
+        assert_eq!(l("disc"), ListStyle::Disc);
+    }
+
+    #[test]
+    fn user_agent_defaults() {
+        let ua = |tag: &str| {
+            let mut s = Style::root().inherit();
+            ua_defaults(tag, &mut s);
+            s
+        };
+        assert_eq!(ua("noscript").display, Display::None);
+        assert!(ua("strong").bold && ua("strong").display == Display::Inline);
+        assert!(ua("ins").underline);
+        assert_eq!(ua("kbd").display, Display::Inline);
+        assert_eq!(ua("a").display, Display::Inline);
+        assert_eq!(ua("ol").list_style, ListStyle::Decimal);
+        assert_eq!(ua("menu").padding[3], 40.0);
+        let hr = ua("hr");
+        assert_eq!(hr.border, [true, false, true, false]);
+        assert_eq!(hr.margin[1], Len::Auto);
+        assert_eq!(ua("blockquote").margin[3], Len::Px(40.0));
+        assert_eq!(ua("dd").margin[3], Len::Px(40.0));
+        assert_eq!(ua("body").margin, [Len::Px(8.0); 4]);
+        for (tag, size) in [("h1", 32.0), ("h2", 24.0), ("h3", 18.72), ("h4", 16.0), ("h5", 13.28), ("h6", 10.72)] {
+            let s = ua(tag);
+            assert!((s.size - size).abs() < 0.01 && s.bold, "{tag}: {}", s.size);
+        }
+        assert_eq!(ua("tfoot").display, Display::RowGroup);
+        assert_eq!(ua("tr").display, Display::Row);
+        let th = ua("th");
+        assert!(th.bold && th.align == Align::Center && th.display == Display::Cell);
+        assert_eq!(ua("td").padding, [1.0; 4]);
+        assert_eq!(ua("section").display, Display::Block);
+    }
+
+    #[test]
+    fn selectors_match_and_order_by_specificity() {
+        let mut sheet = Stylesheet::default();
+        sheet.add(
+            "/* a comment */ @media print { p { color: red } }
+             #main p.note { color: #010101 }
+             p.note { color: #020202; font-weight: bold }
+             div p { color: #030303 }
+             p { color: #040404 }
+             *.x:first-child { width: 10px }
+             li:last-child { height: 5px }
+             p:hover { color: #050505 }
+             p::before { color: #060606 }
+             , { color: #070707 }
+             /* unterminated comment",
+        );
+        let mut s = Style::root().inherit();
+        let main = el("div", "main", "");
+        sheet.apply(&mut s, &el("p", "", "note big"), &[el("body", "", ""), main.clone()]);
+        assert_eq!(s.color, Rgb(1, 1, 1));
+        assert!(s.bold);
+        // the id rule needs the ancestor: without it, the class rule wins
+        let mut s = Style::root().inherit();
+        sheet.apply(&mut s, &el("p", "", "note"), &[el("div", "other", "")]);
+        assert_eq!(s.color, Rgb(2, 2, 2));
+        let mut s = Style::root().inherit();
+        sheet.apply(&mut s, &el("p", "", ""), &[el("div", "", "")]);
+        assert_eq!(s.color, Rgb(3, 3, 3));
+        let mut s = Style::root().inherit();
+        sheet.apply(&mut s, &el("p", "", ""), &[]);
+        assert_eq!(s.color, Rgb(4, 4, 4));
+        // :first-child and :last-child, on any tag and on one tag
+        assert!(sheet.needs_position("li") && sheet.needs_position("span"));
+        let mut s = Style::root().inherit();
+        sheet.apply(&mut s, &ElemInfo { first: true, last: true, ..el("li", "", "x") }, &[]);
+        assert_eq!((s.width, s.height), (Len::Px(10.0), Len::Px(5.0)));
+        let mut s = Style::root().inherit();
+        sheet.apply(&mut s, &el("li", "", "x"), &[]);
+        assert_eq!((s.width, s.height), (Len::Auto, Len::Auto));
+
+        let mut sheet = Stylesheet::default();
+        sheet.add("p { color: red }");
+        assert!(!sheet.needs_position("p"));
+    }
+
+    #[test]
+    fn rule_count_is_capped() {
+        let mut sheet = Stylesheet::default();
+        let css: String = (0..MAX_RULES + 10).map(|i| format!(".c{i} {{ color: red }}")).collect();
+        sheet.add(&css);
+        assert_eq!(sheet.rules.len(), MAX_RULES);
+        let mut s = Style::root().inherit();
+        sheet.apply(&mut s, &el("p", "", &format!("c{}", MAX_RULES + 5)), &[]);
+        assert_eq!(s.color, Rgb::BLACK);
+    }
+
+    #[test]
+    fn decorated_and_inherited() {
+        assert!(!styled("").decorated());
+        assert!(styled("background: red").decorated());
+        assert!(styled("border-left: 1px solid").decorated());
+        let parent = styled("color: red; font-weight: bold; background: blue; margin: 4px; text-align: right");
+        let child = parent.inherit();
+        assert_eq!((child.color, child.bold, child.align), (Rgb(255, 0, 0), true, Align::Right));
+        assert_eq!((child.background, child.margin[0]), (None, Len::Px(0.0)));
+        // !important is accepted and ignored
+        assert_eq!(styled("color: red !important").color, Rgb(255, 0, 0));
+        assert_eq!(Decl::new(Prop::Color, "red").val, "red");
+    }
+}

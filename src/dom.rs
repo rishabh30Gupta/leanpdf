@@ -845,4 +845,125 @@ mod tests {
         );
         assert_eq!(decode("&Middot; &middot &bogus;"), "&Middot; &middot &bogus;");
     }
+
+    /// The attributes of the first element, as (name, value).
+    fn attrs_of(html: &str) -> Vec<(String, String)> {
+        let d = Doc::parse(html);
+        let e = d.root().children().find(|c| c.is_element()).unwrap();
+        e.attrs().map(|(n, v)| (n.to_string(), v.into_owned())).collect()
+    }
+
+    #[test]
+    fn attribute_syntax() {
+        let a = |n: &str, v: &str| (n.to_string(), v.to_string());
+        assert_eq!(
+            attrs_of("<p a = 'x y' b= \"z\" c =u d>t</p>"),
+            [a("a", "x y"), a("b", "z"), a("c", "u"), a("d", "")]
+        );
+        // self-closing, with and without a space, and right after an unquoted value
+        assert_eq!(attrs_of("<br a/>"), [a("a", "")]);
+        assert_eq!(attrs_of("<img src=x.png/>"), [a("src", "x.png/")]);
+        assert_eq!(tree("<div/><p>x</p>"), "div()p(x)");
+        assert_eq!(tree("<span a=1 />y"), "span()y");
+        // an attribute with no name is dropped, and a stray byte never stalls the parser
+        assert_eq!(attrs_of("<p =x b>t</p>"), [a("b", "")]);
+        assert_eq!(attrs_of("<p ==b>t</p>"), []);
+        // unterminated: a quote that never closes, a tag cut off at the end
+        assert_eq!(attrs_of("<p a='never closed"), [a("a", "never closed")]);
+        assert_eq!(attrs_of("<p a=1   "), [a("a", "1")]);
+        assert_eq!(attrs_of("<p a="), [a("a", "")]);
+        assert_eq!(tree("<p"), "p()");
+    }
+
+    #[test]
+    fn markup_that_is_not_an_element() {
+        assert_eq!(tree("<!DOCTYPE html><?xml version='1.0'?><p>a</p>"), "p(a)");
+        assert_eq!(tree("<p>a<!-- never closed"), "p(a)");
+        assert_eq!(tree("<!doctype"), "");
+        // a lone '<' and '< ' are text, and merge with the text around them
+        assert_eq!(tree("<p>1 < 2 <3 a<</p>"), "p(1 < 2 <3 a<)");
+        let d = Doc::parse("<p>a < b</p>");
+        assert_eq!(d.root().children().next().unwrap().children().count(), 1);
+        // end tags: unknown ones are ignored, </body> and </html> too, and one cut off at the end
+        assert_eq!(tree("<body><p>a</nothing>b</body>c</html>d"), "body(p(abcd))");
+        assert_eq!(tree("<div>a</div"), "div(a)");
+    }
+
+    #[test]
+    fn raw_text_elements() {
+        assert_eq!(tree("<script>if (a < b) { x() }</SCRIPT><p>after</p>"), "script(if (a < b) { x() })p(after)");
+        assert_eq!(tree("<style>p{}"), "style(p{})");
+        assert_eq!(tree("<textarea></textarea>x"), "textarea()x");
+        assert_eq!(tree("<script/><p>x</p>"), "script()p(x)");
+    }
+
+    #[test]
+    fn head_after_body_and_cells_without_rows() {
+        // a <head> after <body> has started is ignored; its content goes into the body
+        assert_eq!(tree("<body><p>a</p><head><title>t</title></head></body>"), "body(p(a)title(t))");
+        // a cell directly in a table section gets a row, even before any <tr> has been seen
+        assert_eq!(tree("<table><tbody><th>h</th></tbody></table>"), "table(tbody(tr(th(h))))");
+        // whitespace inside table structure is dropped, other text is kept
+        assert_eq!(tree("<table>\n <tr> <td> a </td> </tr>x</table>"), "table(tr(td(a))x)");
+    }
+
+    #[test]
+    fn end_tags_close_the_nearest_match() {
+        // </td> never closes a cell outside the current row or table
+        assert_eq!(tree("<table><tr><td><table><tr></td>x</table>y</td></tr></table>"), "table(tr(td(table(tr(x))y)))");
+        assert_eq!(tree("<div><span>a</div>b"), "div(span(a))b");
+        // <li> closes the open item, <p> closes an open paragraph, but not across a cell
+        assert_eq!(tree("<ul><li>a<li>b</ul>"), "ul(li(a)li(b))");
+        assert_eq!(tree("<p>a<div>b</div>"), "p(a)div(b)");
+        assert_eq!(tree("<p><table><tr><td>a<p>b<p>c</td></tr></table>"), "p()table(tr(td(ap(b)p(c))))");
+    }
+
+    #[test]
+    fn nesting_is_capped() {
+        let html = "<div>".repeat(MAX_DEPTH + 50) + "deep";
+        let d = Doc::parse(&html);
+        let (mut parent, mut n, mut depth) = (d.root(), d.root(), 0);
+        while let Some(c) = n.children().find(|c| c.is_element()) {
+            (parent, n) = (n, c);
+            depth += 1;
+        }
+        assert_eq!(depth, MAX_DEPTH);
+        // the elements opened deeper are siblings at the deepest level, with the text after the last of them
+        assert_eq!(parent.children().filter(|c| c.is_element()).count(), 51);
+        assert!(parent.children().last().unwrap().is_text());
+        // tables at the depth cap still get their implicit row
+        let html = "<div>".repeat(MAX_DEPTH) + "<table><td>x</td></table>";
+        assert!(Doc::parse(&html).nodes.len() > MAX_DEPTH);
+    }
+
+    #[test]
+    fn siblings_text_and_attributes_of_non_elements() {
+        let d = Doc::parse("<div>x<p>a</p> <p>b</p>y</div>");
+        let div = d.root().children().next().unwrap();
+        let kids: Vec<NodeRef> = div.children().collect();
+        assert_eq!(kids.len(), 5);
+        let (text, p1, p2) = (kids[0], kids[1], kids[3]);
+        assert!(text.is_text() && !text.is_element() && text.tag().is_empty());
+        assert!(!p1.has_element_before() && p1.has_element_after());
+        assert!(p2.has_element_before() && !p2.has_element_after());
+        assert_eq!(text.attr("id"), None);
+        assert_eq!(text.attrs().count(), 0);
+        assert!(!d.root().is_element() && !d.root().is_text());
+    }
+
+    #[test]
+    fn numeric_entities() {
+        assert_eq!(decode("&#65;&#x42;&#X43;&#xD800;&#99999999;&#x;&;& &amp"), "ABC&#xD800;&#99999999;&#x;&;& &amp");
+        assert_eq!(decode("a&b&amp;c"), "a&b&c");
+        assert!(matches!(decode("plain"), Cow::Borrowed("plain")));
+    }
+
+    #[test]
+    fn searching() {
+        assert_eq!(find(b"abc", 3, b"c"), None);
+        assert_eq!(find(b"abcabc", 1, b"a"), Some(3));
+        assert_eq!(find_ci(b"abc", 5, b"c"), None);
+        assert_eq!(find_ci(b"xx</STYLE>", 0, b"</style"), Some(2));
+        assert_eq!(memchr(b'z', b"abc"), None);
+    }
 }

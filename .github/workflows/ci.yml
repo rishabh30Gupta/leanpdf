@@ -53,6 +53,9 @@ jobs:
     name: Test coverage
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # instrumented builds render several times slower than release builds
+      LEANPDF_TEST_TIME_LIMIT_S: "60"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,10 +66,32 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-dejavu-core
       - name: cargo-llvm-cov
         run: cargo install --locked cargo-llvm-cov@0.9.4
-      - name: Line coverage of the Rust tests (fails below 80%)
+      - name: Line coverage of the Rust tests (fails below 90%)
         run: |
-          cargo llvm-cov --locked --release --workspace --summary-only --fail-under-lines 80 | tee coverage.txt
+          cargo llvm-cov --locked --release --workspace --summary-only --fail-under-lines 90 | tee coverage.txt
           { echo '```'; grep -E '^(Filename|TOTAL|src/|server/)' coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      # branch coverage needs -Z coverage-options=branch, so a nightly compiler: pinned, so the number only moves
+      # when the tests or the code do
+      - name: Nightly toolchain for branch coverage
+        run: rustup toolchain install "$NIGHTLY" --profile minimal --component llvm-tools-preview
+        env:
+          NIGHTLY: nightly-2026-12-20
+      - name: Branch coverage of the Rust tests (fails below 80%)
+        env:
+          NIGHTLY: nightly-2026-12-20
+        run: |
+          cargo "+$NIGHTLY" llvm-cov --locked --release --workspace --branch --summary-only --json --output-path branches.json
+          # cargo-llvm-cov has no threshold for branches: read the total from its JSON report
+          {
+            jq -r '.data[0].totals.branches | "Branch coverage: \(.covered) of \(.count) branches, \(.percent * 100 | round / 100)%"' branches.json
+            echo '```'
+            jq -r --arg root "$PWD/" '.data[0].files[] | "\(.filename | ltrimstr($root))  \(.summary.branches.covered)/\(.summary.branches.count)"' branches.json
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if ! jq -e '.data[0].totals.branches.percent >= 80' branches.json > /dev/null; then
+            echo "::error::branch coverage is below 80%"
+            exit 1
+          fi
 
   reproducible:
     name: Reproducible build
