@@ -56,12 +56,12 @@
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name=='leanpdf')].version"
+          "jsonpath": "$.package[?(@.name.value=='leanpdf')].version"
         },
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name=='leanpdf-server')].version"
+          "jsonpath": "$.package[?(@.name.value=='leanpdf-server')].version"
         }
       ]
     }
