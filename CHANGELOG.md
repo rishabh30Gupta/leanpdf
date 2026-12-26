@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.0](https://github.com/rishabh30Gupta/leanpdf/compare/v0.1.3...v0.2.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **server:** serve HTTPS by default and refuse plain HTTP unless asked ([#25](https://github.com/rishabh30Gupta/leanpdf/issues/25))
+
+### New features
+
+* **server:** serve HTTPS by default and refuse plain HTTP unless asked ([#25](https://github.com/rishabh30Gupta/leanpdf/issues/25)) ([28051b5](https://github.com/rishabh30Gupta/leanpdf/commit/28051b59ec854841ac46160ca58eb288ffea345c))
+
 ## [0.1.3](https://github.com/rishabh30Gupta/leanpdf/compare/v0.1.2...v0.1.3) (2026-12-26)
 
 
