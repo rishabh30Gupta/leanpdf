@@ -62,7 +62,9 @@ fn many_body_tags_are_linear() {
 
 #[test]
 fn broken_endings_and_entities() {
-    for html in ["<div>a<!-- never closed", "<div>a<", "<div a='", "<style>td{color:red", "&#99999999999999;&#x110000;&#0;&;"] {
+    for html in
+        ["<div>a<!-- never closed", "<div>a<", "<div a='", "<style>td{color:red", "&#99999999999999;&#x110000;&#0;&;"]
+    {
         ok_fast(html);
     }
 }
@@ -151,9 +153,13 @@ fn deep_lists_boxes_and_links() {
 
 #[test]
 fn extreme_new_property_values() {
-    ok_fast("<div style='line-height:1e30;border-width:1e30px;border:1e30px solid #zzzzzz;color:rgb(1e40,nan,-5)'>x</div>\
+    ok_fast(
+        "<div style='line-height:1e30;border-width:1e30px;border:1e30px solid #zzzzzz;color:rgb(1e40,nan,-5)'>x</div>\
              <p style='line-height:-5;list-style:decimal'>y</p><ol start=-9223372036854775808><li>a<li>b</ol>\
-             <ol start=9223372036854775807><li>a<li>b</ol><div style='page-break-before:always'></div>".repeat(200).as_str());
+             <ol start=9223372036854775807><li>a<li>b</ol><div style='page-break-before:always'></div>"
+            .repeat(200)
+            .as_str(),
+    );
     let r = render(&"<div style='page-break-after:always'>x</div>".repeat(60_000), &Options::default());
     assert_eq!(r, Err(Error::TooManyPages { limit: 50_000 }));
 }

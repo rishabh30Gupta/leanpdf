@@ -15,6 +15,7 @@ Bug reports, fixes and new features are welcome.
 3. Run the same checks as CI:
 
    ```bash
+   cargo fmt --all
    cargo test --release --workspace
    cargo clippy --release --workspace --all-targets -- -D warnings
    ```
@@ -47,11 +48,20 @@ A pull request that changes behaviour without a test is not merged.
 Merging into `main` requires these checks, run automatically on every pull request:
 
 - tests on Linux and Windows, and on the minimum supported Rust version
-- Clippy with warnings treated as errors
+- line coverage of at least 80% (`cargo llvm-cov`)
+- `cargo fmt --check` and Clippy with warnings treated as errors
+- a reproducible build: the same source built twice gives identical binaries
 - a PDF validity check on the examples, and the Python wheel build
 - dependency audits (cargo-deny, cargo-audit, OSV-Scanner, dependency review)
 - CodeQL, Gitleaks and zizmor
 - the Conventional Commit title check
+
+## Coding style
+
+- Rust code follows the [Rust Style Guide](https://doc.rust-lang.org/style-guide/), applied by `rustfmt` with
+  the settings in `rustfmt.toml` (120-column lines). CI fails if `cargo fmt --check` finds a difference.
+- Code must pass Clippy's default lints with `-D warnings`, and public APIs follow the
+  [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/).
 
 ## Code guidelines
 
@@ -60,7 +70,12 @@ Merging into `main` requires these checks, run automatically on every pull reque
 - Any new input that can grow (sizes, counts, nesting) needs a limit and a test in `tests/hostile.rs`.
 - New dependencies must have a licence allowed by `deny.toml`.
 
-## Licence
+## Licence and sign-off
 
 By contributing, you agree that your contribution is licensed under the project's licence, MIT OR
-Apache-2.0, without any additional terms or conditions.
+Apache-2.0, without any additional terms or conditions, and you certify that you have the right to submit it
+under that licence, as set out in the [Developer Certificate of Origin](https://developercertificate.org/).
+You can record this by adding a `Signed-off-by` line to your commits (`git commit -s`).
+
+Everyone taking part is expected to follow the [code of conduct](CODE_OF_CONDUCT.md). How decisions are made is
+described in [GOVERNANCE.md](GOVERNANCE.md).

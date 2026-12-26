@@ -147,7 +147,9 @@ fn thead_rows_repeat_on_every_page() {
 
 #[test]
 fn forced_page_breaks() {
-    let text = shown(&pdf("<p>one</p><div style='page-break-before:always'>two</div><p style='break-after:page'>three</p><p>four</p>"));
+    let text = shown(&pdf(
+        "<p>one</p><div style='page-break-before:always'>two</div><p style='break-after:page'>three</p><p>four</p>",
+    ));
     let page = |s: &str| text.iter().find(|t| t.1 == s).unwrap().0;
     assert_eq!((page("one"), page("two"), page("three"), page("four")), (0, 1, 1, 2));
     // a break before the very first content does not leave a blank first page
@@ -169,7 +171,9 @@ fn links_are_clickable_only_for_web_and_mail() {
 
 #[test]
 fn text_styles() {
-    let text = shown(&pdf("<p style='text-transform:uppercase'>loud words</p><p style='text-transform:capitalize'>a title here</p>"));
+    let text = shown(&pdf(
+        "<p style='text-transform:uppercase'>loud words</p><p style='text-transform:capitalize'>a title here</p>",
+    ));
     let all: Vec<&str> = text.iter().map(|t| t.1.as_str()).collect();
     assert!(all.contains(&"LOUD WORDS") && all.contains(&"A Title Here"), "{all:?}");
     // underline: a line under the word
@@ -199,7 +203,10 @@ fn document_title_goes_into_the_pdf() {
 #[test]
 fn jpeg_images_pass_through() {
     // just a JPEG frame header: the PDF carries the file as it is and the viewer decodes it
-    let jpeg = [0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x00, 0x10, 0x00, 0x20, 0x03, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xFF, 0xD9];
+    let jpeg = [
+        0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x00, 0x10, 0x00, 0x20, 0x03, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1,
+        0xFF, 0xD9,
+    ];
     let mut o = opts();
     o.images.insert("p.jpg".into(), jpeg.to_vec());
     let out = render("<img src=p.jpg>", &o).unwrap();
@@ -232,7 +239,9 @@ fn bordered_block_split_across_pages_is_drawn_on_each() {
 #[test]
 fn flex_percentages_are_of_the_container() {
     let o = opts();
-    let p = positions(&pdf("<div style='display:flex'><div style='width:50%'>L</div><div style='width:50%;text-align:right'>R</div></div>"));
+    let p = positions(&pdf(
+        "<div style='display:flex'><div style='width:50%'>L</div><div style='width:50%;text-align:right'>R</div></div>",
+    ));
     // R ends at the right edge of the content area, not three quarters of the way across
     let content_w = o.page_width - 2.0 * o.margin;
     assert!(p[1].0 > o.margin + content_w * 0.9, "{p:?}");
@@ -242,7 +251,9 @@ fn flex_percentages_are_of_the_container() {
 fn links_are_blue_and_underlined_unless_styled() {
     let page = &pages(&pdf("<a href='https://example.com/'>link</a>"))[0];
     assert!(page.contains("0 0 0.93333334 rg") && page.contains(" l\n"), "{page}");
-    let page = &pages(&pdf("<style>a { color: black; text-decoration: none }</style><a href='https://example.com/'>link</a>"))[0];
+    let page =
+        &pages(&pdf("<style>a { color: black; text-decoration: none }</style><a href='https://example.com/'>link</a>"))
+            [0];
     assert!(!page.contains(" rg") && !page.contains(" l\n"), "{page}");
 }
 
@@ -268,4 +279,88 @@ fn border_style_with_border_width_draws_the_border() {
     // the shorthand still works, and border-style: none still removes it
     assert!(drawn("border: 2px solid maroon"));
     assert!(!drawn("border: 2px solid maroon; border-style: none"));
+}
+
+/// The PDF fill operator for an sRGB colour, as the renderer writes it.
+fn fill(r: u8, g: u8, b: u8) -> String {
+    format!("{} {} {} rg", r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0)
+}
+
+#[test]
+fn named_colours_match_css() {
+    let colours: &[(&str, (u8, u8, u8))] = &[
+        ("white", (255, 255, 255)),
+        ("blue", (0, 0, 255)),
+        ("grey", (128, 128, 128)),
+        ("darkgray", (169, 169, 169)),
+        ("lightgrey", (211, 211, 211)),
+        ("dimgray", (105, 105, 105)),
+        ("gainsboro", (220, 220, 220)),
+        ("whitesmoke", (245, 245, 245)),
+        ("silver", (192, 192, 192)),
+        ("maroon", (128, 0, 0)),
+        ("darkred", (139, 0, 0)),
+        ("purple", (128, 0, 128)),
+        ("magenta", (255, 0, 255)),
+        ("lime", (0, 255, 0)),
+        ("darkgreen", (0, 100, 0)),
+        ("olive", (128, 128, 0)),
+        ("lightyellow", (255, 255, 224)),
+        ("navy", (0, 0, 128)),
+        ("darkblue", (0, 0, 139)),
+        ("teal", (0, 128, 128)),
+        ("cyan", (0, 255, 255)),
+        ("orange", (255, 165, 0)),
+        ("darkorange", (255, 140, 0)),
+        ("brown", (165, 42, 42)),
+        ("pink", (255, 192, 203)),
+        ("gold", (255, 215, 0)),
+        ("beige", (245, 245, 220)),
+        ("ivory", (255, 255, 240)),
+        ("lightblue", (173, 216, 230)),
+        ("steelblue", (70, 130, 180)),
+        ("lightgreen", (144, 238, 144)),
+        ("crimson", (220, 20, 60)),
+        ("indigo", (75, 0, 130)),
+        ("slategrey", (112, 128, 144)),
+        ("#4682b4", (70, 130, 180)),
+        ("#4682b4ff", (70, 130, 180)),
+        ("rgb(70, 130, 180)", (70, 130, 180)),
+        ("rgba(70, 130, 180, 50%)", (70, 130, 180)),
+    ];
+    for (name, (r, g, b)) in colours {
+        let html = format!("<div style='background-color: {name}; height: 10px'></div>");
+        let pdf = render(&html, &Options::default()).unwrap();
+        let page = pages(&pdf).join("\n");
+        assert!(page.contains(&fill(*r, *g, *b)), "{name}: expected {} in\n{page}", fill(*r, *g, *b));
+    }
+}
+
+#[test]
+fn transparent_colours_draw_nothing() {
+    for name in ["transparent", "#0000", "#12345600", "rgba(1, 2, 3, 0)"] {
+        let html = format!("<div style='background-color: {name}; height: 10px'></div>");
+        let pdf = render(&html, &Options::default()).unwrap();
+        assert!(!pages(&pdf).join("\n").contains(" rg\n"), "{name} should not paint a background");
+    }
+}
+
+#[test]
+fn longhand_box_properties_units_and_selectors() {
+    // padding and margin set side by side in different units; compound and pseudo-class selectors
+    let html = "<style>
+        /* comments are skipped */
+        div.box#main { padding-top: 1em; padding-right: 1rem; padding-bottom: 2pt; padding-left: 3mm;
+          margin-right: 5px; margin-left: 5px; background-color: beige }
+        p:first-child { color: crimson } p:last-child { color: indigo } p:hover { color: lime }
+      </style>
+      <div class=box id=main><p>first</p><p>last</p></div><div class=box><p>other</p></div>";
+    let pdf = render(html, &Options::default()).unwrap();
+    let page = pages(&pdf).join("\n");
+    for (r, g, b) in [(245, 245, 220), (220, 20, 60), (75, 0, 130)] {
+        assert!(page.contains(&fill(r, g, b)), "missing {} in\n{page}", fill(r, g, b));
+    }
+    assert!(!page.contains(&fill(0, 255, 0)), ":hover never matches in a PDF");
+    // div.box#main needs both the class and the id: only one beige background
+    assert_eq!(page.matches(&fill(245, 245, 220)).count(), 1);
 }

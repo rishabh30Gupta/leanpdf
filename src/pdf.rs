@@ -90,7 +90,17 @@ pub struct Paginator {
 
 impl Paginator {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(page_w: f32, page_h: f32, margin: f32, zoom: f32, images: Vec<Image>, compress: u8, max_pages: usize, fonts: Fonts, snap: Snap) -> Paginator {
+    pub fn new(
+        page_w: f32,
+        page_h: f32,
+        margin: f32,
+        zoom: f32,
+        images: Vec<Image>,
+        compress: u8,
+        max_pages: usize,
+        fonts: Fonts,
+        snap: Snap,
+    ) -> Paginator {
         let mut pdf = Pdf::new();
         let mut next = 1;
         let mut alloc = || {
@@ -115,7 +125,11 @@ impl Paginator {
             x.height(img.height as i32);
             match img.data {
                 ImageData::Flate { gray, .. } => {
-                    if gray { x.color_space().device_gray() } else { x.color_space().device_rgb() };
+                    if gray {
+                        x.color_space().device_gray()
+                    } else {
+                        x.color_space().device_rgb()
+                    };
                 }
                 ImageData::Jpeg { components, .. } => {
                     match components {
@@ -293,10 +307,13 @@ impl Paginator {
         let shift = self.shift;
         // gap below each y, as running totals, so mapping a y is a binary search
         let mut sum = 0.0f32;
-        let acc: Vec<(f32, f32)> = gaps.iter().map(|g| {
-            sum += g.1;
-            (g.0, sum)
-        }).collect();
+        let acc: Vec<(f32, f32)> = gaps
+            .iter()
+            .map(|g| {
+                sum += g.1;
+                (g.0, sum)
+            })
+            .collect();
         let map = |y: f32| {
             let k = acc.partition_point(|g| g.0 <= y + 0.001);
             y + shift + if k == 0 { 0.0 } else { acc[k - 1].1 }
@@ -492,7 +509,11 @@ impl Paginator {
                     // the stroke is set again only when the border's width or colour changes
                     if self.stroke != Some((*width, *color)) {
                         let lw = if (width - 1.0).abs() < 0.001 {
-                            if self.snap.0.is_some() { self.snap.border() * s } else { 0.75 * s.max(0.4) }
+                            if self.snap.0.is_some() {
+                                self.snap.border() * s
+                            } else {
+                                0.75 * s.max(0.4)
+                            }
                         } else {
                             self.snap.px(*width) * s
                         };

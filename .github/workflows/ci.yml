@@ -34,6 +34,65 @@ jobs:
         env:
           PYO3_NO_PYTHON: "1"
 
+  fmt:
+    name: Formatting (rustfmt)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal --component rustfmt && rustup default stable
+      - name: Check the formatting (settings in rustfmt.toml)
+        run: cargo fmt --all --check
+
+  coverage:
+    name: Test coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal --component llvm-tools-preview && rustup default stable
+      - name: Fonts for the TrueType test
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-dejavu-core
+      - name: cargo-llvm-cov
+        run: cargo install --locked cargo-llvm-cov@0.9.4
+      - name: Line coverage of the Rust tests (fails below 80%)
+        run: |
+          cargo llvm-cov --locked --release --workspace --summary-only --fail-under-lines 80 | tee coverage.txt
+          { echo '```'; grep -E '^(Filename|TOTAL|src/|server/)' coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+  reproducible:
+    name: Reproducible build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: first
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: second
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Build the same source twice, in two folders, and compare the binaries bit for bit
+        run: |
+          for dir in first second; do
+            (cd "$dir" && RUSTFLAGS="--remap-path-prefix=$PWD=/src --remap-path-prefix=$HOME/.cargo=/cargo" \
+              cargo build --locked --release --workspace --bins)
+          done
+          sha256sum first/target/release/leanpdf first/target/release/leanpdf-server | tee first.sha256
+          sha256sum second/target/release/leanpdf second/target/release/leanpdf-server | tee second.sha256
+          cmp first/target/release/leanpdf second/target/release/leanpdf
+          cmp first/target/release/leanpdf-server second/target/release/leanpdf-server
+          echo "Both builds are identical." >> "$GITHUB_STEP_SUMMARY"
+
   test:
     name: Tests (${{ matrix.os }})
     strategy:

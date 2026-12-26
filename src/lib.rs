@@ -130,8 +130,13 @@ fn jpeg_info(data: &[u8], max_pixels: u64) -> Option<pdf::Image> {
         // start of frame (baseline, extended, progressive), not DHT (C4), JPG (C8) or DAC (CC)
         if matches!(marker, 0xC0..=0xCF) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
             let f = data.get(i + 4..i + 2 + len)?;
-            let (height, width, components) = (u16::from_be_bytes([f[1], f[2]]) as u32, u16::from_be_bytes([f[3], f[4]]) as u32, f[5]);
-            if width == 0 || height == 0 || width as u64 * height as u64 > max_pixels || !matches!(components, 1 | 3 | 4) {
+            let (height, width, components) =
+                (u16::from_be_bytes([f[1], f[2]]) as u32, u16::from_be_bytes([f[3], f[4]]) as u32, f[5]);
+            if width == 0
+                || height == 0
+                || width as u64 * height as u64 > max_pixels
+                || !matches!(components, 1 | 3 | 4)
+            {
                 return None;
             }
             return Some(pdf::Image { width, height, data: pdf::ImageData::Jpeg { data: data.to_vec(), components } });
@@ -178,7 +183,11 @@ fn decode_png(data: &[u8], max_pixels: u64) -> Option<pdf::Image> {
         }
         _ => return None,
     }
-    Some(pdf::Image { width: w, height: h, data: pdf::ImageData::Flate { data: miniz_oxide::deflate::compress_to_vec_zlib(&rgb, 6), gray: false } })
+    Some(pdf::Image {
+        width: w,
+        height: h,
+        data: pdf::ImageData::Flate { data: miniz_oxide::deflate::compress_to_vec_zlib(&rgb, 6), gray: false },
+    })
 }
 
 fn check(html: &str, opts: &Options) -> Result<(), Error> {
@@ -189,7 +198,11 @@ fn check(html: &str, opts: &Options) -> Result<(), Error> {
     if !ok(opts.page_width) || !ok(opts.page_height) || opts.page_width > 14_400.0 || opts.page_height > 14_400.0 {
         return Err(Error::InvalidOptions("page size must be finite, above 0 and at most 14400 pt"));
     }
-    if !opts.margin.is_finite() || opts.margin < 0.0 || opts.page_width - 2.0 * opts.margin < 1.0 || opts.page_height - 2.0 * opts.margin < 1.0 {
+    if !opts.margin.is_finite()
+        || opts.margin < 0.0
+        || opts.page_width - 2.0 * opts.margin < 1.0
+        || opts.page_height - 2.0 * opts.margin < 1.0
+    {
         return Err(Error::InvalidOptions("margins must leave room on the page"));
     }
     if opts.compression > 10 {
@@ -268,8 +281,17 @@ pub fn render(html: &str, opts: &Options) -> Result<Vec<u8>, Error> {
         _ => return Err(Error::BadFont),
     };
     let snap = font::Snap(opts.pixel_snap.then_some(opts.zoom));
-    let mut sink = pdf::Paginator::new(opts.page_width, opts.page_height, opts.margin, opts.zoom, images, opts.compression,
-                                   opts.max_pages, fonts, snap);
+    let mut sink = pdf::Paginator::new(
+        opts.page_width,
+        opts.page_height,
+        opts.margin,
+        opts.zoom,
+        images,
+        opts.compression,
+        opts.max_pages,
+        fonts,
+        snap,
+    );
     let mut width_px = (opts.page_width - 2.0 * opts.margin) / (opts.zoom * 0.75);
     if opts.pixel_snap {
         // the page is laid out in whole device pixels

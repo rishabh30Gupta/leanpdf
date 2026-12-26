@@ -1,0 +1,3 @@
+# Formatting for cargo fmt, checked in CI. Wide lines suit this code base: layout code reads better unwrapped.
+max_width = 120
+use_small_heuristics = "Max"
