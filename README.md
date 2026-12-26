@@ -15,6 +15,7 @@
   <a href="https://github.com/rishabh30Gupta/leanpdf/actions/workflows/security.yml"><img alt="Security" src="https://github.com/rishabh30Gupta/leanpdf/actions/workflows/security.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/rishabh30Gupta/leanpdf/actions/workflows/container.yml"><img alt="Container" src="https://github.com/rishabh30Gupta/leanpdf/actions/workflows/container.yml/badge.svg?branch=main"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/rishabh30Gupta/leanpdf"><img alt="OpenSSF Scorecard" src="https://api.scorecard.dev/projects/github.com/rishabh30Gupta/leanpdf/badge"></a>
+  <a href="https://www.bestpractices.dev/projects/18740"><img alt="OpenSSF Best Practices" src="https://www.bestpractices.dev/projects/18740/badge"></a>
   <a href="#license"><img alt="License: MIT or Apache-2.0" src="https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-5e554a"></a>
 </p>
 
