@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The leanpdf contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! leanpdf: a small, fast, low-memory HTML-to-PDF renderer that needs no browser.
 //!
 //! It lays out the HTML and CSS that printed documents (reports, statements, invoices, letters) use, the way a

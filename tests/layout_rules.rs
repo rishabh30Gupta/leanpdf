@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The leanpdf contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! CSS layout rules checked against where text lands in the PDF (text positions come from each text object's Tm).
 use leanpdf::{render, Options};
 

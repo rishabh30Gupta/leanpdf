@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The leanpdf contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Settings, read once at start-up from environment variables.
 use std::net::SocketAddr;
 use std::time::Duration;

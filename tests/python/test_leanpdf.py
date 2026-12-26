@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 The leanpdf contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Smoke tests for the Python module, run in CI against the built wheel: python tests/python/test_leanpdf.py"""
 import pathlib
 import re

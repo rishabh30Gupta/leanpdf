@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 The leanpdf contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
 """Generic HTML-to-PDF benchmark: synthetic documents (no real data), every engine at 100% scale, A4.
 
 usage: python bench.py SHAPE ENGINE N

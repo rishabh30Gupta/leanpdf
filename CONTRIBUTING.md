@@ -56,6 +56,37 @@ Merging into `main` requires these checks, run automatically on every pull reque
 - CodeQL, Gitleaks and zizmor
 - the Conventional Commit title check
 
+## Code review
+
+Every pull request is reviewed before it merges. A reviewer is a maintainer who is not the author; while the
+project has one maintainer, the maintainer reviews contributors' pull requests, and the required checks review the
+maintainer's own (see GOVERNANCE.md). Automated pull requests (Dependabot, release-please) are reviewed by the
+required checks.
+
+The reviewer checks, and a pull request is accepted only when all of these hold:
+
+1. **Worth having.** It fixes a real problem or adds something on the roadmap, and fits the project's scope
+   (README: "What it does not do", "Not planned").
+2. **Correct.** The change does what the title says; edge cases (empty input, huge input, unknown CSS) behave
+   sensibly; existing documents render the same unless the change is meant to alter them.
+3. **Tested.** A test fails without the change and passes with it; coverage does not fall below the CI threshold.
+4. **Secure.** No new file, network or process access in the renderer; every new input that can grow has a limit
+   and a test in `tests/hostile.rs`; no `unsafe`; new dependencies are justified, licensed as `deny.toml` allows,
+   and pass the dependency checks.
+5. **Clear.** Code reads well, names say what things are, and comments explain why rather than what.
+6. **Documented.** README, SECURITY.md, ARCHITECTURE.md or the server README are updated in the same pull request
+   when behaviour, options or limits change.
+7. **Green.** Every required check passes, and the title is a Conventional Commit that gives the right release.
+
+The reviewer approves on GitHub or asks for changes with a comment that says what is missing. Disagreements are
+settled as GOVERNANCE.md describes.
+
+## Good first tasks
+
+Small, self-contained tasks for new contributors are labelled
+[`good first issue`](https://github.com/rishabh30Gupta/leanpdf/labels/good%20first%20issue). Each says what to
+change, where, and how to test it. Comment on the issue to take it, so two people don't work on the same one.
+
 ## Coding style
 
 - Rust code follows the [Rust Style Guide](https://doc.rust-lang.org/style-guide/), applied by `rustfmt` with

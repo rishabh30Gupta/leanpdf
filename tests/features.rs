@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The leanpdf contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Features and bug fixes, checked against what ends up in the PDF: page contents are inflated and searched.
 use leanpdf::{render, Options};
 

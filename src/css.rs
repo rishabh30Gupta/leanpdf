@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The leanpdf contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The part of CSS that generated documents typically use: inline styles, <style> blocks with tag, class, id,
 //! descendant and :first-child/:last-child selectors, and the properties layout needs.
 

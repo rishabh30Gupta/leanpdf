@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The leanpdf contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Hostile or broken input must give an error or a bounded PDF: never a crash, a hang or runaway memory.
 //! Test threads have a 2 MB stack, smaller than a typical worker thread, so the nesting tests are meaningful.
 use leanpdf::{render, Error, Options};

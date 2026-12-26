@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The leanpdf contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Lays the document out in CSS px on one continuous strip, and hands finished pieces ("atoms": a text line,
 //! a table row, or a group of rows that must stay together) to the paginator as soon as they are complete,
 //! so memory holds the parsed HTML plus one row or group at a time, never the whole laid-out document.

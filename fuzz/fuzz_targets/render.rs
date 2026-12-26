@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 The leanpdf contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Any input must render to a PDF or fail with an error: never panic, hang or run out of memory.
 //! The first byte picks options, so zoom, pixel snapping and the page size are covered too.
 #![no_main]
