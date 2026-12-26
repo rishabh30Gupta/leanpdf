@@ -1,0 +1,80 @@
+name: Sign release
+
+# Adds two files to a GitHub release, so its files can be checked without trusting where they were downloaded:
+#
+#   SHA256SUMS.sigstore.json     a keyless cosign signature of SHA256SUMS, made by this workflow
+#   leanpdf-X.Y.Z.intoto.jsonl   the signed SLSA build provenance that the Release workflow recorded for the
+#                                files when it built them (fetched from GitHub's attestation store)
+#
+# The Release workflow calls it for every release. Run it by hand to add the files to an older release.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: release tag, e.g. v0.2.0
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: release tag, e.g. v0.2.0
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: sign-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    name: Sign ${{ inputs.tag }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # to add the signature and provenance files to the release
+      id-token: write # for cosign's keyless signature
+      attestations: read # to fetch the build provenance
+    steps:
+      - name: Download the release files and check them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a release tag: $TAG"; exit 1; }
+          mkdir dist out
+          gh release download "$TAG" --repo "$REPO" --dir dist
+          rm -f dist/*.sigstore.json dist/*.intoto.jsonl
+          cd dist
+          # every file listed must be there, unchanged; nothing else may be in the release
+          sha256sum --strict -c SHA256SUMS
+          extra=$(comm -13 <(awk '{print $2}' SHA256SUMS | sort) <(ls | grep -vx SHA256SUMS | sort))
+          [ -z "$extra" ] || { echo "::error::files not in SHA256SUMS: $extra"; exit 1; }
+      - name: Fetch and verify the build provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+        working-directory: dist
+        run: |
+          file="leanpdf-${TAG#v}.tar.gz"
+          # one provenance statement covers every file in SHA256SUMS; check it was made by the Release workflow
+          # for this tag, then keep it
+          gh attestation verify "$file" --repo "$REPO" \
+            --signer-workflow "$REPO/.github/workflows/release.yml" --source-ref "refs/tags/$TAG"
+          gh attestation download "$file" --repo "$REPO" --predicate-type https://slsa.dev/provenance/v1
+          mv -- sha256:*.jsonl "../out/leanpdf-${TAG#v}.intoto.jsonl"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign SHA256SUMS with cosign (keyless)
+        run: cosign sign-blob --yes --bundle out/SHA256SUMS.sigstore.json dist/SHA256SUMS
+      - name: Add both files to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release upload "$TAG" --repo "$REPO" --clobber out/*
+          ls -l out

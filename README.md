@@ -116,11 +116,11 @@ and workflow that built it.
 | Stage | What runs |
 |---|---|
 | **Test** | Unit, layout and hostile-input tests on Linux, macOS and Windows; the minimum Rust version; Python wheels on Python 3.10 and 3.13; every example PDF checked with qpdf |
-| **Scan** | CodeQL, cargo-audit (RustSec), cargo-deny (licences and sources), OSV-Scanner, Gitleaks, zizmor for the workflows, dependency review on pull requests, OpenSSF Scorecard |
+| **Scan** | CodeQL, cargo-audit (RustSec), cargo-deny (licences and sources), OSV-Scanner, Gitleaks, zizmor for the workflows, dependency review on pull requests, OpenSSF Scorecard; dependencies and the published images are rescanned daily |
 | **Fuzz** | libFuzzer on the renderer, on every pull request that changes the code and weekly |
 | **Container** | Built and smoke-tested locked down on every pull request (read-only, no capabilities), then scanned with Trivy; on `main`, built for amd64 and arm64, pushed to GHCR with an SBOM and SLSA provenance, and signed with cosign |
-| **Release** | A version tag builds binaries, wheels and the source package, checksums with signed provenance, a GitHub release with generated notes, and the versioned image |
-| **Update** | Dependabot for Rust crates, GitHub Actions and base images; every action and base image is pinned by digest |
+| **Release** | A version tag builds binaries, wheels and the source package, signed checksums with SLSA provenance, a GitHub release with the changelog, the versioned image and the PyPI release |
+| **Update** | Dependabot for Rust crates, GitHub Actions and base images, merged and released automatically once every check passes; every action and base image is pinned by digest |
 
 Check an image before you run it:
 
@@ -298,8 +298,9 @@ cargo run --release -p leanpdf-server                    # the HTTP service, on 
 docker build -t leanpdf-server . && server/smoke-test.sh leanpdf-server   # its image, tested locked down
 ```
 
-Releases are automatic: a `fix:` or `feat:` pull request leads to a release pull request, and merging that
-publishes everything. See [RELEASING.md](RELEASING.md).
+Releases are automatic: a merged `fix:` or `feat:` pull request leads to a release pull request, which merges
+itself once its checks pass and publishes everything. Security fixes from Dependabot go through the same path
+with no one involved. See [RELEASING.md](RELEASING.md).
 
 ## Code layout
 

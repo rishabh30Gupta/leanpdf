@@ -1,14 +1,15 @@
 # Benchmark image: leanpdf built from this repository, plus the renderers it is compared with.
 # Build from the repository root:  docker build -f bench/Dockerfile -t leanbench .
 
-FROM rust:1-slim-trixie AS build
+# base images pinned by digest; Dependabot proposes updates
+FROM rust:1-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e AS build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 COPY tests ./tests
 RUN PYO3_NO_PYTHON=1 cargo build --locked --release --lib --features python
 
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 # wkhtmltopdf has no Debian 13 package; its last release (bookworm build) is used, checked against its SHA-256
 ARG WKHTMLTOX_SHA256=98ba0d157b50d36f23bd0dedf4c0aa28c7b0c50fcdcdc54aa5b6bbba81a3941d
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates libatomic1 \
@@ -17,8 +18,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
     && echo "$WKHTMLTOX_SHA256  /tmp/w.deb" | sha256sum -c - \
     && apt-get install -y --no-install-recommends /tmp/w.deb && rm /tmp/w.deb \
     && rm -rf /var/lib/apt/lists/*
-RUN pip install --no-cache-dir Jinja2==3.1.6 pypdf==7.4.0 pdfkit==1.0.0 playwright==1.66.0 weasyprint==70.0 \
-        plutoprint==0.24.0 xhtml2pdf==0.2.29 \
+# every Python package, dependencies included, is pinned to a version and checked against its hashes
+COPY bench/requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements.txt \
     && playwright install --with-deps chromium \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/target/release/libleanpdf.so /usr/local/lib/python3.12/site-packages/leanpdf.abi3.so
