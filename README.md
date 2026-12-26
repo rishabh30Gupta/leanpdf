@@ -315,6 +315,11 @@ with no one involved. See [RELEASING.md](RELEASING.md).
 | `server/` | The HTTP service, its container smoke test and its documentation |
 | `.github/workflows/` | Tests, security scans, fuzzing, container image, releases and the website |
 
+## Contributing
+
+Bug reports and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Every fix and feature
+comes with a test.
+
 ## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT), at your
