@@ -1,0 +1,71 @@
+name: Release PR
+
+# Keeps a "chore: release X.Y.Z" pull request open while main has unreleased fix: or feat: commits. It bumps
+# the version (fix -> patch, feat -> minor) and writes CHANGELOG.md. Merging it creates the vX.Y.Z tag and its
+# GitHub release, and the tag starts the Release workflow, which builds and publishes everything.
+#
+# It acts as a small GitHub App, because a tag created with the workflow's own token does not start other
+# workflows. Until the app is set up (RELEASING.md), this workflow only prints a notice.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: Release PR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check the release app is set up
+        id: app
+        env:
+          CLIENT_ID: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          HAS_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY != '' }}
+        run: |
+          if [ -n "$CLIENT_ID" ] && [ "$HAS_KEY" = true ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::release automation is off: set RELEASE_APP_CLIENT_ID and RELEASE_APP_PRIVATE_KEY (see RELEASING.md)"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Token for the release app
+        if: steps.app.outputs.ready == 'true'
+        id: token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+      - name: Open or update the release PR, or tag the release
+        if: steps.app.outputs.ready == 'true'
+        id: release
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          token: ${{ steps.token.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+      - name: Summary
+        if: steps.app.outputs.ready == 'true'
+        env:
+          CREATED: ${{ steps.release.outputs.release_created }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+          PR: ${{ steps.release.outputs.pr && fromJSON(steps.release.outputs.pr).number || '' }}
+        run: |
+          if [ "$CREATED" = true ]; then
+            echo "Tagged $TAG: the Release workflow is building it." >> "$GITHUB_STEP_SUMMARY"
+          elif [ -n "$PR" ]; then
+            echo "Release PR: #$PR" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Nothing to release: no fix: or feat: commits since the last version." >> "$GITHUB_STEP_SUMMARY"
+          fi
