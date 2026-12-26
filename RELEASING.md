@@ -55,12 +55,13 @@ involved, and only through the same tests and scans as any other change.
   person, and a dependency update that breaks a check needs one too.
 
 `main` is protected by a ruleset (Settings → Rules → Rulesets → `main`): changes only through pull requests, no
-force pushes or deletion, and these checks must pass, reported by GitHub Actions:
+force pushes or deletion, and these checks must pass, reported by GitHub Actions (and the last one by code scanning):
 
 | Workflow | Required checks |
 |---|---|
 | CI | `Tests (ubuntu-latest)`, `Tests (windows-latest)`, `Clippy`, `Minimum Rust version`, `PDF validity`, `Python wheel` |
-| Security | `Advisories, licences, sources (cargo-deny)`, `RustSec advisories (cargo-audit)`, `OSV vulnerability database (OSV-Scanner)`, `New dependencies in this pull request`, `Committed secrets (Gitleaks)`, `Workflow security (zizmor)`, `CodeQL` |
+| Security | `Advisories, licences, sources (cargo-deny)`, `RustSec advisories (cargo-audit)`, `OSV vulnerability database (OSV-Scanner)`, `New dependencies in this pull request`, `Committed secrets (Gitleaks)`, `Workflow security (zizmor)`, `Code scanning (CodeQL) (rust)`, `Code scanning (CodeQL) (actions)` |
+| Code scanning | `CodeQL`, which GitHub's code scanning posts and fails when a pull request adds a new alert |
 | PR title | `Conventional title` |
 
 macOS tests run but are not required, because GitHub's macOS runners are sometimes unavailable for hours. The
