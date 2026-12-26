@@ -3,8 +3,9 @@
 # leanpdf-server container image: a static binary on distroless, running as a non-root user.
 #
 #   docker build -t leanpdf-server .
-#   docker run --rm -p 8080:8080 --read-only leanpdf-server
-#   curl --data-binary @examples/report.html localhost:8080/render -o report.pdf
+#   docker run --rm -p 8080:8080 --read-only -v "$PWD/tls:/tls:ro" \
+#     -e LEANPDF_TLS_CERT=/tls/cert.pem -e LEANPDF_TLS_KEY=/tls/key.pem leanpdf-server
+#   curl --data-binary @examples/report.html https://localhost:8080/render -o report.pdf
 #
 # Base images are pinned by digest; Dependabot proposes updates.
 

@@ -69,6 +69,13 @@ async fn main() {
         log("error", &format!("\"msg\":{}", quote(&e)));
         std::process::exit(2)
     });
+    let tls = match &config.tls {
+        Some((cert, key)) => Some(load_tls(cert, key).await.unwrap_or_else(|e| {
+            log("error", &format!("\"msg\":{}", quote(&e)));
+            std::process::exit(2)
+        })),
+        None => None,
+    };
     let state = AppState::new(config.clone());
     let listener = tokio::net::TcpListener::bind(config.addr).await.unwrap_or_else(|e| {
         log("error", &format!("\"msg\":{}", quote(&format!("cannot listen on {}: {e}", config.addr))));
@@ -77,8 +84,9 @@ async fn main() {
     log(
         "info",
         &format!(
-            "\"msg\":\"listening\",\"addr\":\"{}\",\"version\":\"{}\",\"concurrency\":{},\"custom_font\":{}",
+            "\"msg\":\"listening\",\"addr\":\"{}\",\"tls\":{},\"version\":\"{}\",\"concurrency\":{},\"custom_font\":{}",
             config.addr,
+            tls.is_some(),
             env!("CARGO_PKG_VERSION"),
             config.concurrency,
             config.font.is_some()
@@ -95,14 +103,48 @@ async fn main() {
             tokio::time::sleep(state.config.shutdown_grace).await;
         }
     };
-    if let Err(e) = axum::serve(listener, app(state)).with_graceful_shutdown(shutdown).await {
+    let served = match tls {
+        Some(tls) => {
+            // stop accepting once the shutdown signal and grace period are over, then let running requests finish
+            let handle = axum_server::Handle::new();
+            let stopper = handle.clone();
+            tokio::spawn(async move {
+                shutdown.await;
+                stopper.graceful_shutdown(None);
+            });
+            let listener = listener.into_std().and_then(|l| l.set_nonblocking(true).map(|()| l));
+            match listener {
+                Ok(l) => match axum_server::from_tcp_rustls(l, tls) {
+                    Ok(server) => server.handle(handle).serve(app(state).into_make_service()).await,
+                    Err(e) => Err(e),
+                },
+                Err(e) => Err(e),
+            }
+        }
+        None => axum::serve(listener, app(state)).with_graceful_shutdown(shutdown).await,
+    };
+    if let Err(e) = served {
         log("error", &format!("\"msg\":{}", quote(&format!("server error: {e}"))));
         std::process::exit(1)
     }
     log("info", "\"msg\":\"stopped\"");
 }
 
-/// GET /healthz on this container's own port; true on 200.
+/// The certificate chain and key for HTTPS, with TLS 1.2 and 1.3 only (rustls supports nothing older).
+async fn load_tls(
+    cert: &std::path::Path,
+    key: &std::path::Path,
+) -> Result<axum_server::tls_rustls::RustlsConfig, String> {
+    // aws-lc-rs is the only crypto provider compiled in (with post-quantum key exchange); installing it twice is
+    // harmless
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    axum_server::tls_rustls::RustlsConfig::from_pem_file(cert, key)
+        .await
+        .map_err(|e| format!("cannot load the TLS certificate {} and key {}: {e}", cert.display(), key.display()))
+}
+
+/// GET /healthz on this container's own port; true on 200. With HTTPS on, a successful connection is enough:
+/// the image has no CA certificates to check its own certificate against.
 fn healthcheck() -> bool {
     use std::io::{Read, Write};
     use std::net::{SocketAddr, TcpStream};
@@ -110,6 +152,9 @@ fn healthcheck() -> bool {
     let port = std::env::var("LEANPDF_ADDR").ok().and_then(|a| a.parse::<SocketAddr>().ok()).map_or(8080, |a| a.port());
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_secs(2)) else { return false };
+    if std::env::var_os("LEANPDF_TLS_CERT").is_some() {
+        return true;
+    }
     let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
     if s.write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").is_err() {
         return false;
@@ -282,7 +327,13 @@ async fn observe(State(state): State<Arc<AppState>>, req: Request, next: Next) -
         "/version" => "/version",
         _ => "other",
     };
-    let response = next.run(req).await;
+    let mut response = next.run(req).await;
+    let headers = response.headers_mut();
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if state.config.tls.is_some() {
+        headers.insert(header::STRICT_TRANSPORT_SECURITY, HeaderValue::from_static("max-age=31536000"));
+    }
     let code = response.status().as_u16();
     state.metrics.request(route, code);
     // the demo page polls /readyz every 5 s, so probes and scrapes stay out of the log
@@ -340,7 +391,8 @@ mod tests {
     use tower::ServiceExt;
 
     fn test_config(pairs: &[(&str, &str)]) -> Config {
-        let pairs: Vec<(String, String)> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let mut pairs: Vec<(String, String)> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        pairs.push(("LEANPDF_ALLOW_HTTP".into(), "true".into()));
         Config::from_lookup(move |k| pairs.iter().find(|(key, _)| key == k).map(|(_, v)| v.clone())).unwrap()
     }
 
@@ -427,5 +479,24 @@ mod tests {
     #[test]
     fn json_quoting() {
         assert_eq!(quote("a\"b\\c\nd\u{1}"), "\"a\\\"b\\\\c\\nd\\u0001\"");
+    }
+
+    #[tokio::test]
+    async fn every_response_has_hardening_headers() {
+        for uri in ["/version", "/healthz", "/nope"] {
+            let req = Request::builder().uri(uri).body(Body::empty()).unwrap();
+            let res = app(AppState::new(test_config(&[]))).oneshot(req).await.unwrap();
+            assert_eq!(res.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff", "{uri}");
+            assert_eq!(res.headers()[header::CACHE_CONTROL], "no-store", "{uri}");
+            // plain HTTP (allowed in tests) never claims HSTS
+            assert!(res.headers().get(header::STRICT_TRANSPORT_SECURITY).is_none(), "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_missing_certificate_is_a_clear_error() {
+        let dir = std::env::temp_dir().join(format!("leanpdf-no-tls-{}", std::process::id()));
+        let err = load_tls(&dir.join("cert.pem"), &dir.join("key.pem")).await.err().unwrap();
+        assert!(err.contains("cannot load the TLS certificate") && err.contains("cert.pem"), "{err}");
     }
 }
