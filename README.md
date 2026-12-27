@@ -56,6 +56,27 @@ pdf = leanpdf.html_to_pdf("<h1>Hello</h1><p>From leanpdf</p>", page_size="A4")
 open("hello.pdf", "wb").write(pdf)
 ```
 
+**Images and fonts from Python**
+
+leanpdf never fetches files, web fonts or `@font-face` resources, so your code reads the files and passes their bytes in:
+
+```python
+from pathlib import Path
+
+import leanpdf
+
+html = '<img src="logo.png" alt="Logo"><h1>Statement</h1><p>Total due</p>'
+pdf = leanpdf.html_to_pdf(
+    html,
+    images={"logo.png": Path("logo.png").read_bytes()},
+    font=Path("DejaVuSans.ttf").read_bytes(),
+    bold_font=Path("DejaVuSans-Bold.ttf").read_bytes(),
+)
+Path("statement.pdf").write_bytes(pdf)
+```
+
+The `images` key must match the HTML `<img src>` exactly, and each value is raw PNG or JPEG bytes. An image with no matching key renders as a blank area; leanpdf does not fetch it. `font` and `bold_font` take TrueType bytes with a `glyf` table. `bold_font` is optional, and omitting both fonts uses the built in font.
+
 **Command line** (static binaries on the release page)
 
 ```bash
