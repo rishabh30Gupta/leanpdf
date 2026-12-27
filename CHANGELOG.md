@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/rishabh30Gupta/leanpdf/compare/v0.2.0...v0.3.0) (2026-12-27)
+
+
+### New features
+
+* add the B5, A6 and Executive page sizes ([#28](https://github.com/rishabh30Gupta/leanpdf/issues/28)) ([66b8da5](https://github.com/rishabh30Gupta/leanpdf/commit/66b8da5f177705e8299091177fcc6a26fbfdd5ac))
+
 ## [0.2.0](https://github.com/rishabh30Gupta/leanpdf/compare/v0.1.3...v0.2.0) (2026-12-26)
 
 
