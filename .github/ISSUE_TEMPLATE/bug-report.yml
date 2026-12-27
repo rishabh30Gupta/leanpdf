@@ -1,0 +1,56 @@
+name: Bug report
+description: Report a rendering, Python binding, CLI or container problem in leanpdf.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. Please share the smallest example that shows the problem and remove private document content.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the PDF output or error you saw and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: input
+    attributes:
+      label: Minimal HTML and CSS input
+      description: Paste the smallest HTML and CSS that reproduces the problem.
+      render: html
+    validations:
+      required: true
+  - type: dropdown
+    id: interface
+    attributes:
+      label: How are you using leanpdf?
+      options:
+        - Python binding
+        - Command line interface
+        - Container service
+        - Rust library
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: leanpdf version or commit
+      placeholder: "For example, 0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include your operating system and, where relevant, your Python or Rust version.
+      placeholder: "For example, Ubuntu 24.04, Python 3.12"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant output
+      description: Paste any error message or command output, with sensitive values removed.
+      render: shell
