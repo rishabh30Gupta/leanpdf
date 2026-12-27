@@ -297,8 +297,9 @@ fn options(query: &str, config: &Config) -> Result<leanpdf::Options, String> {
         let number = |what: &str| v.parse::<f32>().ok().filter(|n| n.is_finite()).ok_or(format!("{k} must be {what}"));
         match k {
             "page_size" => {
-                size = leanpdf::page_size(v)
-                    .ok_or(format!("unknown page_size {v:?}: use A3, A4, A5, Letter, Legal or Tabloid"))?
+                size = leanpdf::page_size(v).ok_or(format!(
+                    "unknown page_size {v:?}: use A3, A4, A5, A6, B5, Letter, Legal, Tabloid or Executive"
+                ))?
             }
             "landscape" => landscape = flag(k, v)?,
             "margin_mm" => opts.margin = number("a number of millimetres")? * 72.0 / 25.4,

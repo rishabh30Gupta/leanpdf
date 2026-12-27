@@ -352,7 +352,7 @@ logo = open(<span class="s">"logo.png"</span>, <span class="s">"rb"</span>).read
 pdf = leanpdf.html_to_pdf(
     html,
     images={<span class="s">"logo.png"</span>: logo},    <span class="c"># &lt;img src&gt; -&gt; PNG or JPEG bytes</span>
-    page_size=<span class="s">"Letter"</span>,           <span class="c"># A3, A4, A5, Letter, Legal, Tabloid</span>
+    page_size=<span class="s">"Letter"</span>,           <span class="c"># A3, A4, A5, A6, B5, Letter, Legal, Tabloid, Executive</span>
     margin_mm=<span class="k">12</span>,
 )
 open(<span class="s">"report.pdf"</span>, <span class="s">"wb"</span>).write(pdf)</code></pre></div>
@@ -487,7 +487,7 @@ pdf = leanpdf.html_to_pdf(html, zoom=<span class="k">0.4</span>,
         <div class="card">
           <h3>Pages</h3>
           <ul>
-            <li>A3, A4, A5, Letter, Legal, Tabloid</li>
+            <li>A3, A4, A5, A6, B5, Letter, Legal, Tabloid, Executive</li>
             <li>Portrait or landscape, any margin</li>
             <li><code>page-break-before</code>, <code>-after</code> and <code>-inside: avoid</code></li>
           </ul>
@@ -566,7 +566,7 @@ pdf = leanpdf.html_to_pdf(html, zoom=<span class="k">0.4</span>,
           <tr><td>compression</td><td>3</td><td>zlib level for page content, 0 to 10</td></tr>
           <tr><td>font, bold_font</td><td>None</td><td>TrueType bytes, both or neither. Without them text uses the built-in Helvetica</td></tr>
           <tr><td>pixel_snap</td><td>False</td><td>Lay out in whole device pixels, like wkhtmltopdf</td></tr>
-          <tr><td>page_size</td><td>"A4"</td><td>A3, A4, A5, Letter, Legal or Tabloid</td></tr>
+          <tr><td>page_size</td><td>"A4"</td><td>A3, A4, A5, A6, B5, Letter, Legal, Tabloid or Executive</td></tr>
           <tr><td>landscape</td><td>False</td><td>Turn the page sideways</td></tr>
           <tr><td>margin_mm</td><td>10</td><td>Page margin on every side, in millimetres</td></tr>
         </tbody>
@@ -578,7 +578,7 @@ pdf = leanpdf.html_to_pdf(html, zoom=<span class="k">0.4</span>,
         <thead><tr><th>Option</th><th>Default</th><th>What it does</th></tr></thead>
         <tbody>
           <tr><td>--zoom N</td><td>1</td><td>Scale from CSS pixels; 1 prints like a browser at 100%</td></tr>
-          <tr><td>--page-size NAME</td><td>A4</td><td>A3, A4, A5, Letter, Legal or Tabloid</td></tr>
+          <tr><td>--page-size NAME</td><td>A4</td><td>A3, A4, A5, A6, B5, Letter, Legal, Tabloid or Executive</td></tr>
           <tr><td>--landscape</td><td>off</td><td>Turn the page sideways</td></tr>
           <tr><td>--margin-mm N</td><td>10</td><td>Page margin on every side</td></tr>
           <tr><td>--compression N</td><td>3</td><td>zlib level for page content, 0 to 10</td></tr>

@@ -8,7 +8,7 @@ const USAGE: &str = "usage: leanpdf IN.html OUT.pdf [options]
 
 options:
   --zoom N               scale from CSS px; 1 prints like a browser at 100% (default 1)
-  --page-size NAME       A3, A4, A5, Letter, Legal or Tabloid (default A4)
+  --page-size NAME       A3, A4, A5, A6, B5, Letter, Legal, Tabloid or Executive (default A4)
   --landscape            turn the page sideways
   --margin-mm N          page margin on every side (default 10)
   --compression N        zlib level for page content, 0-10 (default 3)

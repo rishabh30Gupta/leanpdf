@@ -224,6 +224,15 @@ fn page_sizes() {
     assert_eq!(leanpdf::page_size("letter"), Some((612.0, 792.0)));
     assert_eq!(leanpdf::page_size("A3"), Some((841.89, 1190.55)));
     assert_eq!(leanpdf::page_size("B9"), None);
+    for (name, media_box) in [
+        ("B5", "/MediaBox [0 0 498.9 708.66]"),
+        ("A6", "/MediaBox [0 0 297.64 419.53]"),
+        ("Executive", "/MediaBox [0 0 522 756]"),
+    ] {
+        let (page_width, page_height) = leanpdf::page_size(name).unwrap();
+        let out = render("<p>hi</p>", &Options { page_width, page_height, ..opts() }).unwrap();
+        assert!(String::from_utf8_lossy(&out).contains(media_box), "{name}: {media_box} missing");
+    }
 }
 
 #[test]
