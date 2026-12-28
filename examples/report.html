@@ -3,6 +3,11 @@
 <head>
 <title>Quarterly service report, Q4 2026</title>
 <style>
+	@page {
+		@top-right { content: "Quarterly service report, Q4 2026"; font-size: 11px; color: #57606a; }
+		@bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 11px; color: #57606a; }
+	}
+	@page :first { @top-right { content: none; } }
 	body { color: #1f2328; line-height: 1.45; }
 	h1 { font-size: 30px; margin: 0 0 4px 0; color: #12355b; }
 	h2 { font-size: 18px; color: #12355b; border-bottom: 2px solid #12355b; padding-bottom: 4px; margin-top: 28px; }

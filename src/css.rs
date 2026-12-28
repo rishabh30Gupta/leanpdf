@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The leanpdf contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The part of CSS that generated documents typically use: inline styles, <style> blocks with tag, class, id,
-//! descendant and :first-child/:last-child selectors, and the properties layout needs.
+//! descendant and :first-child/:last-child selectors, and the properties layout needs; and `@page` margin boxes
+//! (running headers and footers with page numbers).
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Display {
@@ -223,6 +224,8 @@ struct Rule {
 #[derive(Default)]
 pub struct Stylesheet {
     rules: Vec<Rule>,
+    /// the `@page` margin boxes: headers and footers
+    pub page: PageBoxes,
     /// tags that some :first-child / :last-child selector tests (working that out walks the siblings)
     position_tags: Vec<String>,
     position_any: bool,
@@ -300,6 +303,7 @@ impl Stylesheet {
             rest = rest[i..].find("*/").map_or("", |j| &rest[i + j + 2..]);
         }
         text.push_str(rest);
+        let text = self.page.take_from(&text);
         for block in text.split('}') {
             let Some((sels, body)) = block.split_once('{') else { continue };
             if sels.trim_start().starts_with('@') {
@@ -376,6 +380,252 @@ pub const MAX_LEN: f32 = 100_000.0;
 /// Font sizes are clamped to this many px.
 pub const MAX_FONT: f32 = 1_000.0;
 /// Style rules beyond this many are ignored (each rule is tested against every element).
+/// The six page margin boxes this renderer draws, in the order `PageBoxes` stores them.
+pub const MARGIN_BOXES: [&str; 6] =
+    ["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"];
+/// Most `@page` rules read from one document, and most pieces (strings and counters) in one box's `content`.
+pub const MAX_PAGE_RULES: usize = 64;
+pub const MAX_CONTENT_PIECES: usize = 32;
+/// Most characters of text in one box's `content`.
+pub const MAX_CONTENT_CHARS: usize = 512;
+
+/// One part of a margin box's `content`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Piece {
+    Text(String),
+    /// `counter(page)`: the number of this page
+    Page(ListStyle),
+    /// `counter(pages)`: how many pages the document has
+    Pages(ListStyle),
+}
+
+/// What the `@page` rules say about one margin box: its `content` (when set; empty for `none`) and its other
+/// declarations (font size, weight, colour), applied in order.
+#[derive(Clone, Debug, Default)]
+struct BoxRule {
+    content: Option<Vec<Piece>>,
+    decls: Vec<Decl>,
+}
+
+/// A margin box ready to draw: what it says and how.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MarginBox {
+    pub content: Vec<Piece>,
+    /// font size in CSS px
+    pub size: f32,
+    pub bold: bool,
+    pub color: Rgb,
+}
+
+/// The margin boxes of `@page` rules: for every page, and changes for the first page (`@page :first`).
+#[derive(Clone, Debug, Default)]
+pub struct PageBoxes {
+    all: [BoxRule; 6],
+    first: [BoxRule; 6],
+    rules: usize,
+}
+
+impl PageBoxes {
+    /// True when no page has a margin box to draw.
+    pub fn is_empty(&self) -> bool {
+        (0..6).all(|i| self.get(i, true).is_none() && self.get(i, false).is_none())
+    }
+
+    /// Margin box `i` (an index into `MARGIN_BOXES`) on the first page or the others, if it shows anything.
+    pub fn get(&self, i: usize, first: bool) -> Option<MarginBox> {
+        let (all, f) = (&self.all[i], &self.first[i]);
+        let content = if first { f.content.as_ref().or(all.content.as_ref()) } else { all.content.as_ref() }?;
+        if content.is_empty() {
+            return None;
+        }
+        let mut st = Style::root();
+        let decls = all.decls.iter().chain(if first { f.decls.iter() } else { [].iter() });
+        for d in decls {
+            if matches!(d.prop, Prop::FontSize | Prop::FontWeight | Prop::Color) {
+                apply(&mut st, d);
+            }
+        }
+        Some(MarginBox { content: content.clone(), size: st.size, bold: st.bold, color: st.color })
+    }
+
+    /// Reads every top-level `@page` rule out of `css` (comments already removed) and returns the rest.
+    pub fn take_from(&mut self, css: &str) -> String {
+        let b = css.as_bytes();
+        let mut out = String::with_capacity(css.len());
+        let (mut i, mut kept, mut depth) = (0, 0, 0usize);
+        while i < b.len() {
+            match b[i] {
+                b'"' | b'\'' => i = skip_string(b, i),
+                b'{' => {
+                    depth += 1;
+                    i += 1;
+                }
+                b'}' => {
+                    depth = depth.saturating_sub(1);
+                    i += 1;
+                }
+                b'@' if depth == 0 && css[i..].get(..5).is_some_and(|w| w.eq_ignore_ascii_case("@page")) => {
+                    let Some(open) = css[i..].find('{').map(|o| i + o) else { break };
+                    let close = block_end(b, open);
+                    out.push_str(&css[kept..i]);
+                    if self.rules < MAX_PAGE_RULES {
+                        self.rules += 1;
+                        let sel = css[i + 5..open].trim().to_ascii_lowercase();
+                        match sel.as_str() {
+                            "" => self.read_page(&css[open + 1..close], false),
+                            ":first" => self.read_page(&css[open + 1..close], true),
+                            _ => {} // :left, :right, :blank and named pages are not supported
+                        }
+                    }
+                    i = (close + 1).min(b.len());
+                    kept = i;
+                }
+                _ => i += 1,
+            }
+        }
+        out.push_str(&css[kept.min(css.len())..]);
+        out
+    }
+
+    /// The body of one `@page` rule: its margin boxes (its own declarations, such as size and margin, are not
+    /// read: the page size and margins come from the options).
+    fn read_page(&mut self, body: &str, first: bool) {
+        let b = body.as_bytes();
+        let mut i = 0;
+        while i < b.len() {
+            match b[i] {
+                b'"' | b'\'' => i = skip_string(b, i),
+                b'@' => {
+                    let Some(open) = body[i..].find('{').map(|o| i + o) else { return };
+                    let close = block_end(b, open);
+                    let name = body[i + 1..open].trim().to_ascii_lowercase();
+                    if let Some(k) = MARGIN_BOXES.iter().position(|n| *n == name) {
+                        let rule = if first { &mut self.first[k] } else { &mut self.all[k] };
+                        read_box(&body[open + 1..close], rule);
+                    }
+                    i = close + 1;
+                }
+                _ => i += 1,
+            }
+        }
+    }
+}
+
+/// The index just past the quoted string starting at `start`.
+fn skip_string(b: &[u8], start: usize) -> usize {
+    let q = b[start];
+    let mut i = start + 1;
+    while i < b.len() && b[i] != q {
+        i += if b[i] == b'\\' { 2 } else { 1 };
+    }
+    (i + 1).min(b.len())
+}
+
+/// The index of the `}` closing the block opened at `open` (or the end of the text).
+fn block_end(b: &[u8], open: usize) -> usize {
+    let (mut i, mut depth) = (open + 1, 1usize);
+    while i < b.len() {
+        match b[i] {
+            b'"' | b'\'' => {
+                i = skip_string(b, i);
+                continue;
+            }
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return i;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    b.len()
+}
+
+/// The declarations of one margin box.
+fn read_box(body: &str, rule: &mut BoxRule) {
+    let b = body.as_bytes();
+    let (mut start, mut i) = (0, 0);
+    while i <= b.len() {
+        if i < b.len() && (b[i] == b'"' || b[i] == b'\'') {
+            i = skip_string(b, i);
+            continue;
+        }
+        if i == b.len() || b[i] == b';' {
+            let decl = &body[start..i];
+            if let Some((p, v)) = decl.split_once(':') {
+                if p.trim().eq_ignore_ascii_case("content") {
+                    rule.content = Some(parse_content(v.trim().trim_end_matches("!important")));
+                } else if rule.decls.len() < 16 {
+                    rule.decls.extend(parse_decls(decl));
+                }
+            }
+            start = i + 1;
+        }
+        i += 1;
+    }
+}
+
+/// A `content` value: strings, `counter(page)` and `counter(pages)` (with an optional list style); `none` and
+/// `normal` give nothing. Anything else in it is skipped.
+fn parse_content(v: &str) -> Vec<Piece> {
+    let mut out: Vec<Piece> = Vec::new();
+    let mut chars = 0;
+    let b = v.as_bytes();
+    let mut i = 0;
+    while i < b.len() && out.len() < MAX_CONTENT_PIECES {
+        match b[i] {
+            b'"' | b'\'' => {
+                let end = skip_string(b, i);
+                let inner = &v[i + 1..end.saturating_sub(1).max(i + 1)];
+                let mut text = String::new();
+                let mut it = inner.chars();
+                while let Some(c) = it.next() {
+                    match c {
+                        '\\' => match it.next() {
+                            Some('A' | 'a') => text.push(' '),
+                            Some(c) => text.push(c),
+                            None => {}
+                        },
+                        c if c.is_control() => text.push(' '),
+                        c => text.push(c),
+                    }
+                }
+                let room = MAX_CONTENT_CHARS.saturating_sub(chars);
+                let text: String = text.chars().take(room).collect();
+                chars += text.chars().count();
+                if !text.is_empty() {
+                    out.push(Piece::Text(text));
+                }
+                i = end;
+            }
+            _ if v[i..].get(..8).is_some_and(|w| w.eq_ignore_ascii_case("counter(")) => {
+                let end = v[i..].find(')').map_or(b.len(), |e| i + e);
+                let args = v[i + 8..end].to_ascii_lowercase();
+                let mut parts = args.split(',').map(str::trim);
+                let name = parts.next().unwrap_or("");
+                let style = match parts.next().unwrap_or("decimal") {
+                    "lower-alpha" | "lower-latin" => ListStyle::LowerAlpha,
+                    "upper-alpha" | "upper-latin" => ListStyle::UpperAlpha,
+                    "lower-roman" => ListStyle::LowerRoman,
+                    "upper-roman" => ListStyle::UpperRoman,
+                    _ => ListStyle::Decimal,
+                };
+                match name {
+                    "page" => out.push(Piece::Page(style)),
+                    "pages" => out.push(Piece::Pages(style)),
+                    _ => {}
+                }
+                i = end + 1;
+            }
+            _ => i += 1,
+        }
+    }
+    out
+}
+
 pub const MAX_RULES: usize = 2_000;
 
 fn parse_len(v: &str, size: f32) -> Option<Len> {
@@ -1450,5 +1700,52 @@ mod tests {
         // !important is accepted and ignored
         assert_eq!(styled("color: red !important").color, Rgb(255, 0, 0));
         assert_eq!(Decl::new(Prop::Color, "red").val, "red");
+    }
+
+    #[test]
+    fn page_rules_and_margin_box_content() {
+        let mut sheet = Stylesheet::default();
+        sheet.add(
+            "@media print { p { color: red } }
+             @PAGE { size: A4; @Bottom-Center { content: 'Page ' counter(page) ' of ' counter(pages, upper-roman);
+                     font-size: 10px; font-weight: bold; color: #ff0000; width: 5px }
+                     @top-left { content: \"a\\\"b\\A c\" counter(chapter) url(x) } @nonsense { content: 'n' } }
+             @page :first { @bottom-center { content: normal } @top-left { color: #00ff00 } }
+             @page :left { @top-right { content: 'left' } }
+             p { color: #0000ff }",
+        );
+        let b = sheet.page.get(4, false).unwrap();
+        assert_eq!(
+            b.content,
+            [
+                Piece::Text("Page ".into()),
+                Piece::Page(ListStyle::Decimal),
+                Piece::Text(" of ".into()),
+                Piece::Pages(ListStyle::UpperRoman)
+            ]
+        );
+        assert_eq!((b.size, b.bold, b.color), (10.0, true, Rgb(255, 0, 0)));
+        assert_eq!(sheet.page.get(4, true), None);
+        assert_eq!(sheet.page.get(0, false).unwrap().content, [Piece::Text("a\"b  c".into())]);
+        assert_eq!(sheet.page.get(0, true).unwrap().color, Rgb(0, 255, 0));
+        assert!((1..4).all(|i| sheet.page.get(i, false).is_none() && sheet.page.get(i, true).is_none()));
+        assert!(!sheet.page.is_empty());
+        let mut st = Style::root();
+        sheet.apply(&mut st, &ElemInfo { tag: "p", ..ElemInfo::default() }, &[]);
+        assert_eq!(st.color, Rgb(0, 0, 255));
+
+        // limits: pieces and characters per box, rules per document
+        let long =
+            format!("@page {{ @top-left {{ content: '{}' {} }} }}", "x".repeat(5000), "counter(page) ".repeat(100));
+        let mut sheet = Stylesheet::default();
+        sheet.add(&long);
+        let c = sheet.page.get(0, false).unwrap().content;
+        assert_eq!(c.len(), MAX_CONTENT_PIECES);
+        assert!(matches!(&c[0], Piece::Text(t) if t.len() == MAX_CONTENT_CHARS));
+        let mut sheet = Stylesheet::default();
+        sheet.add(&"@page { }".repeat(MAX_PAGE_RULES));
+        sheet.add("@page { @top-left { content: 'late' } }");
+        assert!(sheet.page.is_empty());
+        assert!(Stylesheet::default().page.is_empty());
     }
 }

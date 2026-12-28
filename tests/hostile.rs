@@ -169,3 +169,16 @@ fn extreme_new_property_values() {
     let r = render(&"<div style='page-break-after:always'>x</div>".repeat(60_000), &Options::default());
     assert_eq!(r, Err(Error::TooManyPages { limit: 50_000 }));
 }
+
+#[test]
+fn page_rules_are_bounded() {
+    // many rules, long and many-piece content, nesting and unterminated blocks
+    let piece = "'aaaaaaaaaa' counter(pages) ".repeat(10_000);
+    let mut css = format!("@page {{ @bottom-center {{ content: {piece} }} }}");
+    css.push_str(&"@page { @top-left { content: 'x' counter(page) } }".repeat(10_000));
+    css.push_str(&"@page { @top-left { {{{{ ".repeat(1_000));
+    let pdf = ok_fast(&format!("<style>{css}</style>{}", "<p style='page-break-after:always'>p</p>".repeat(2_000)));
+    assert!(pdf.len() < 8 << 20, "{} bytes", pdf.len());
+    ok_fast("<style>@page { @top-left { content: '\\</style><p>x");
+    ok_fast("<style>@page</style><p>x");
+}

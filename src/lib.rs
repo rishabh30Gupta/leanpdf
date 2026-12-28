@@ -303,6 +303,7 @@ pub fn render(html: &str, opts: &Options) -> Result<Vec<u8>, Error> {
         width_px = (width_px * opts.zoom).floor() / opts.zoom;
     }
     sink.title = title(doc.root());
+    sink.page_boxes = sheet.page.clone();
     let mut layouter = layout::Layouter::new(sheet, sink, &lookup);
     let root_style = css::Style::root();
     layouter.flow(doc.root(), &root_style, 0.0, width_px, 0.0);
