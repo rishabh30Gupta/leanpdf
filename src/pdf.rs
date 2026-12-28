@@ -7,9 +7,9 @@
 //! (to keep rows whole, to repeat table headers, for forced page breaks); a layout y plus `shift` is a position on
 //! that strip ("page space"), and page `p` covers page space [p * page_px, (p + 1) * page_px).
 
-use crate::css::Rgb;
+use crate::css::{MarginBox, PageBoxes, Piece, Rgb};
 use crate::font::{Fonts, Snap};
-use crate::layout::{Atom, Deco, Op};
+use crate::layout::{counter_text, Atom, Deco, Op};
 use pdf_writer::types::{ActionType, AnnotationType};
 use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Str, TextStr};
 
@@ -73,6 +73,10 @@ pub struct Paginator {
     links: Vec<(Rect, u32)>,
     pub uris: Vec<String>,
     pub title: Option<String>,
+    /// `@page` headers and footers, drawn in the margins once the number of pages is known
+    pub page_boxes: PageBoxes,
+    /// per page so far, the content stream its margin boxes go into
+    furniture: Vec<Ref>,
     has_lines: bool,
     has_text: bool,
     font: Option<(bool, f32)>,
@@ -173,6 +177,8 @@ impl Paginator {
             links: Vec::new(),
             uris: Vec::new(),
             title: None,
+            page_boxes: PageBoxes::default(),
+            furniture: Vec::new(),
             has_lines: false,
             has_text: false,
             font: None,
@@ -602,7 +608,15 @@ impl Paginator {
         let mut page = self.pdf.page(page_ref);
         page.media_box(Rect::new(0.0, 0.0, self.page_w, self.page_h));
         page.parent(self.tree);
-        page.contents(content_ref);
+        if self.page_boxes.is_empty() {
+            page.contents(content_ref);
+        } else {
+            // the headers and footers are written at the end, when the number of pages is known
+            let furniture = Ref::new(self.next);
+            self.next += 1;
+            page.contents_array([content_ref, furniture]);
+            self.furniture.push(furniture);
+        }
         if !link_refs.is_empty() {
             page.annotations(link_refs);
         }
@@ -621,6 +635,51 @@ impl Paginator {
         self.page += 1;
     }
 
+    /// Draws the `@page` margin boxes of every page: each centred in its margin, at the left, centre or right.
+    fn write_page_boxes(&mut self) {
+        let total = self.furniture.len() as i64;
+        let boxes: [[Option<MarginBox>; 6]; 2] =
+            [0, 1].map(|first| std::array::from_fn(|i| self.page_boxes.get(i, first == 1)));
+        let s = self.scale;
+        let m = self.margin;
+        for (p, r) in std::mem::take(&mut self.furniture).into_iter().enumerate() {
+            let mut c = Content::new();
+            c.begin_text();
+            for (i, b) in boxes[(p == 0) as usize].iter().enumerate() {
+                let Some(b) = b else { continue };
+                let mut text = String::new();
+                for piece in &b.content {
+                    match piece {
+                        Piece::Text(t) => text.push_str(t),
+                        Piece::Page(st) => text.push_str(&counter_text(*st, p as i64 + 1)),
+                        Piece::Pages(st) => text.push_str(&counter_text(*st, total)),
+                    }
+                }
+                let size = self.snap.font_size(b.size);
+                let mut enc = Vec::new();
+                self.fonts.encode(&text, b.bold, &mut enc);
+                let w = self.fonts.width(&enc, size, b.bold) * s;
+                let x = match i % 3 {
+                    0 => m,
+                    1 => (self.page_w - w) / 2.0,
+                    _ => self.page_w - m - w,
+                };
+                // the line box is centred in the margin; the baseline sits where it would in that line
+                let (lh, base) = self.fonts.line(size, self.snap);
+                let top = if i < 3 { (m - lh * s) / 2.0 } else { self.page_h - m + (m - lh * s) / 2.0 };
+                let y = self.page_h - top - base * s;
+                let Rgb(cr, cg, cb) = b.color;
+                c.set_fill_rgb(cr as f32 / 255.0, cg as f32 / 255.0, cb as f32 / 255.0);
+                c.set_font(Name(if b.bold { b"F2" } else { b"F1" }), size * s);
+                c.set_text_matrix([1.0, 0.0, 0.0, 1.0, x, y]);
+                c.show(Str(&enc));
+            }
+            c.end_text();
+            let data = miniz_oxide::deflate::compress_to_vec_zlib(&c.finish(), self.compress);
+            self.pdf.stream(r, &data).filter(Filter::FlateDecode);
+        }
+    }
+
     /// The PDF, or None when the document needed more than `max_pages` pages.
     pub fn finish(mut self) -> Option<Vec<u8>> {
         // boxes left open by broken HTML end here
@@ -632,6 +691,7 @@ impl Paginator {
             return None;
         }
         self.flush();
+        self.write_page_boxes();
         let catalog = self.alloc();
         self.pdf.catalog(catalog).pages(self.tree);
         let count = self.pages.len() as i32;

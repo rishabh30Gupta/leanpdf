@@ -31,7 +31,8 @@ HTML string ──► dom ──► css ──► layout ──► pdf ──►
 6. **Paginate and write** (`src/pdf.rs`). The `Paginator` receives the operations, breaks pages (honouring
    `page-break-*`, repeating table headers), and writes PDF objects: content streams compressed with zlib, fonts
    (built-in Helvetica metrics from `src/metrics.rs`, or subsetted TrueType from `src/font.rs`), images and
-   link annotations.
+   link annotations. Pages with `@page` margin boxes get a second content stream for their headers and footers,
+   written in `finish` once the number of pages is known, so `counter(pages)` needs no second layout pass.
 
 ## Fonts
 

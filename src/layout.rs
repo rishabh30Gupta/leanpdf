@@ -1567,6 +1567,15 @@ fn safe_uri(href: &str) -> Option<String> {
 
 /// The text of a list marker.
 fn marker_text(style: ListStyle, n: i64) -> String {
+    match style {
+        ListStyle::None => String::new(),
+        ListStyle::Disc | ListStyle::Circle | ListStyle::Square => "\u{2022}".to_string(),
+        _ => format!("{}.", counter_text(style, n)),
+    }
+}
+
+/// A number written in a list style (decimal, letters or roman numerals), as `counter()` writes it.
+pub fn counter_text(style: ListStyle, n: i64) -> String {
     fn alpha(mut n: i64, upper: bool) -> String {
         if n < 1 {
             return n.to_string();
@@ -1618,13 +1627,11 @@ fn marker_text(style: ListStyle, n: i64) -> String {
         }
     }
     match style {
-        ListStyle::None => String::new(),
-        ListStyle::Disc | ListStyle::Circle | ListStyle::Square => "\u{2022}".to_string(),
-        ListStyle::Decimal => format!("{n}."),
-        ListStyle::LowerAlpha => format!("{}.", alpha(n, false)),
-        ListStyle::UpperAlpha => format!("{}.", alpha(n, true)),
-        ListStyle::LowerRoman => format!("{}.", roman(n, false)),
-        ListStyle::UpperRoman => format!("{}.", roman(n, true)),
+        ListStyle::LowerAlpha => alpha(n, false),
+        ListStyle::UpperAlpha => alpha(n, true),
+        ListStyle::LowerRoman => roman(n, false),
+        ListStyle::UpperRoman => roman(n, true),
+        _ => n.to_string(),
     }
 }
 

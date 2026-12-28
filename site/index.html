@@ -490,6 +490,7 @@ pdf = leanpdf.html_to_pdf(html, zoom=<span class="k">0.4</span>,
             <li>A3, A4, A5, A6, B5, Letter, Legal, Tabloid, Executive</li>
             <li>Portrait or landscape, any margin</li>
             <li><code>page-break-before</code>, <code>-after</code> and <code>-inside: avoid</code></li>
+            <li>Headers, footers and "Page 3 of 12" with <code>@page</code> margin boxes</li>
           </ul>
         </div>
         <div class="card">
@@ -504,12 +505,12 @@ pdf = leanpdf.html_to_pdf(html, zoom=<span class="k">0.4</span>,
       <div class="not">
         <h3>Coming next</h3>
         <ul>
-          <li>Page headers, footers and page numbers</li>
+          <li><code>@page</code> size and margins, images in headers</li>
           <li>Float text wrapping, <code>position</code> and grid</li>
           <li>Italic, rounded corners, dashed borders</li>
           <li>Background images and SVG</li>
           <li>Right-to-left text and complex shaping</li>
-          <li>Wheels on PyPI for Linux, macOS and Windows</li>
+          <li>The crate on crates.io</li>
         </ul>
       </div>
     </div>
@@ -540,7 +541,7 @@ pdf = leanpdf.html_to_pdf(html, zoom=<span class="k">0.4</span>,
       <div class="sec">
         <div><h3>No network or file access</h3><p>Nothing is fetched and no file is read, which rules out the server-side request forgery class of bugs that wkhtmltopdf has.</p></div>
         <div><h3>No unsafe code</h3><p>The renderer is safe Rust throughout. Only the optional Python binding uses the unsafe code that its macros generate.</p></div>
-        <div><h3>Limits on everything</h3><p>Input size, pages, image size, nesting depth, columns, rowspan, style rules, lengths and font size are all capped.</p></div>
+        <div><h3>Limits on everything</h3><p>Input size, pages, image size, nesting depth, columns, rowspan, style and <code>@page</code> rules, lengths and font size are all capped.</p></div>
         <div><h3>Safe links</h3><p>Only <code>http</code>, <code>https</code> and <code>mailto</code> links become clickable, so a document cannot make a viewer run script or open a local file.</p></div>
         <div><h3>Checked on every change</h3><p>Tests on Linux, macOS and Windows; dependency advisories daily with cargo-audit, cargo-deny and OSV-Scanner; secret and workflow scans; a weekly fuzzing run.</p></div>
         <div><h3>Reporting a problem</h3><p>Use the private vulnerability report on the repository's Security tab. The threat model and every limit are in <a href="https://github.com/rishabh30Gupta/leanpdf/blob/main/SECURITY.md">SECURITY.md</a>.</p></div>

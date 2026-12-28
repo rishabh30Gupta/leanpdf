@@ -206,6 +206,19 @@ How a release is made: [RELEASING.md](RELEASING.md).
   - Lines break at spaces and after a hyphen between letters or digits.
 - **Images:** PNG and JPEG, passed in by the caller.
 - **Pages:** A3, A4, A5, A6, B5, Letter, Legal, Tabloid or Executive, portrait or landscape, any margin.
+- **Headers, footers and page numbers:** the six `@page` margin boxes `@top-left`, `@top-center`, `@top-right`,
+  `@bottom-left`, `@bottom-center` and `@bottom-right`, each centred in the page margin. `content` takes strings,
+  `counter(page)` and `counter(pages)` (with an optional list style, such as `upper-roman`); `font-size`,
+  `font-weight` and `color` style the text. `@page :first` changes or removes (`content: none`) them on the first
+  page:
+
+  ```css
+  @page {
+    @top-right { content: "Quarterly report"; font-size: 11px; color: #57606a; }
+    @bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 11px; }
+  }
+  @page :first { @top-right { content: none; } }
+  ```
 
 </details>
 
@@ -215,7 +228,8 @@ How a release is made: [RELEASING.md](RELEASING.md).
 - No `float` text wrapping (floats are laid out as blocks), no `position`, no grid, no rounded corners, no dashed
   or dotted borders, and no background images.
 - No italic (the built-in fonts and the font options are a regular and a bold face).
-- No `@page` rules, page headers or footers, or page numbers.
+- `@page` size and margins are not read: set them with the page size and margin options. Margin boxes hold one
+  line of text each, with no images, no HTML (running elements) and no `:left` / `:right` pages.
 - No complex text shaping, no right-to-left text, and no font fallback (a character the font lacks is drawn as
   its missing-glyph box).
 
@@ -226,7 +240,8 @@ If your documents use something not listed above, check the output.
 The aim is a general HTML-to-PDF renderer for documents, safe and small. This is the plan for 2027, in rough
 order:
 
-1. **Page furniture:** `@page` size and margins, running headers and footers, page numbers ("Page 3 of 12").
+1. **Page furniture:** headers, footers and page numbers are done (`@page` margin boxes); next are `@page` size
+   and margins, and running elements (HTML, such as a logo, in a header).
 2. **Layout:** floats with text wrapping, `position` (relative, absolute, fixed per page), full flexbox (wrapping,
    `justify-content`, `align-items`) and grid.
 3. **Text:** italic and bold-italic faces, `font-family` with several fonts and fallback between them,

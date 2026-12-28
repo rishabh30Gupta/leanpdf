@@ -375,3 +375,74 @@ fn longhand_box_properties_units_and_selectors() {
     // div.box#main needs both the class and the id: only one beige background
     assert_eq!(page.matches(&fill(245, 245, 220)).count(), 1);
 }
+
+/// A document of `n` pages, each with one paragraph, and the given `@page` rules.
+fn paged(rules: &str, n: usize) -> Vec<u8> {
+    let body = (1..=n).map(|i| format!("<p style='page-break-after:always'>Body {i}</p>")).collect::<String>();
+    pdf(&format!("<style>{rules}</style>{body}"))
+}
+
+/// The text drawn by the margin boxes of each page. Their content streams are written after every page's own.
+fn furniture(pdf: &[u8], n: usize) -> Vec<Vec<String>> {
+    let shown = shown(pdf);
+    (n..2 * n).map(|p| shown.iter().filter(|(q, _)| *q == p).map(|(_, s)| s.clone()).collect()).collect()
+}
+
+#[test]
+fn page_numbers_headers_and_footers() {
+    let rules = "@page { margin: 2cm;
+        @top-left { content: 'Example Ltd'; font-weight: bold }
+        @bottom-center { content: \"Page \" counter(page) \" of \" counter(pages) }
+        @bottom-right { content: counter(page, upper-roman) '/' counter(pages, lower-alpha); color: #808080 } }
+        @page :first { @top-left { content: none } @top-right { content: 'Cover; {draft} \\'Q4\\'' } }
+        p { color: #102030 }";
+    let pdf = paged(rules, 3);
+    let f = furniture(&pdf, 3);
+    assert_eq!(f[0], ["Cover; {draft} 'Q4'", "Page 1 of 3", "I/c"]);
+    assert_eq!(f[1], ["Example Ltd", "Page 2 of 3", "II/c"]);
+    assert_eq!(f[2], ["Example Ltd", "Page 3 of 3", "III/c"]);
+    // the body is unchanged: the rule after @page still applies
+    let streams = pages(&pdf);
+    assert!(streams[0].contains("0.0627451 0.1254902 0.1882353 rg"), "{}", streams[0]);
+    // weight and colour
+    assert!(streams[4].contains("/F2 "), "{}", streams[4]);
+    assert!(streams[4].contains("0.5019608 0.5019608 0.5019608 rg"), "{}", streams[4]);
+    // each page draws its own stream plus its margin boxes
+    assert!(find(&pdf, b"/Contents [").is_some());
+}
+
+#[test]
+fn margin_boxes_sit_in_the_margins() {
+    let pdf = paged(
+        "@page { @top-left { content: 'L' } @top-center { content: 'C' } @top-right { content: 'R' }
+                 @bottom-left { content: 'l' } @bottom-center { content: 'c' } @bottom-right { content: 'r' } }",
+        1,
+    );
+    let pos = positions(&pdf);
+    // the body first, then top-left, top-center, top-right, bottom-left, bottom-center, bottom-right
+    let (body, b) = (pos[0], &pos[1..]);
+    let (w, h, m) = (595.28, 841.89, 28.35);
+    assert!(b[0].1 > h - m && b[0].1 < h && b[0].1 > body.1, "{pos:?}");
+    assert!(b[3].1 < m && b[3].1 > 0.0, "{pos:?}");
+    assert!((b[0].1 - b[2].1).abs() < 0.01 && (b[3].1 - b[5].1).abs() < 0.01);
+    assert!((b[0].0 - m).abs() < 0.01 && (b[3].0 - m).abs() < 0.01);
+    assert!(b[1].0 > w / 2.0 - 10.0 && b[1].0 < w / 2.0);
+    assert!(b[2].0 > w - m - 10.0 && b[2].0 < w - m);
+}
+
+#[test]
+fn documents_without_margin_boxes_render_as_before() {
+    for rules in [
+        "",
+        "@page { size: A4; margin: 0 }",
+        "@page :left { @top-left { content: 'x' } }",
+        "@page { @top-left { content: none } @bottom-left { content: url(x.png) attr(title) } }",
+    ] {
+        let pdf = paged(rules, 2);
+        assert!(find(&pdf, b"/Contents [").is_none(), "{rules}");
+        assert_eq!(shown(&pdf).len(), 2, "{rules}");
+    }
+    // the @page rule is taken out whole, so the rules after it are read as before
+    let a = pdf("<style>@page { @top-left { content: '}' } } p { color: red }</style><p>x</p>");
+    assert!(pages(&a)[0].contains("1 0 0 rg"), "{}", pages(&a)[0]);
+}

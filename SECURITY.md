@@ -66,6 +66,7 @@ leanpdf is meant to render HTML that may contain untrusted text, and it is desig
 | Line height | 100 times the font size, or 100,000 px | css |
 | Link target length | 2,048 characters | layout |
 | Style rules | 2,000 | `css::MAX_RULES` |
+| `@page` rules | 64, each margin box's `content` at most 32 strings or counters and 512 characters | `css::MAX_PAGE_RULES`, `css::MAX_CONTENT_PIECES`, `css::MAX_CONTENT_CHARS` |
 | Lengths and font size | ±100,000 px and 1,000 px; NaN and infinity are ignored | css |
 | Font files | 64 MiB each; must parse as TrueType with glyf outlines, or rendering stops with an error | font.rs |
 
