@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/rishabh30Gupta/leanpdf/compare/v0.3.0...v0.4.0) (2026-12-28)
+
+
+### New features
+
+* page headers, footers and page numbers with [@page](https://github.com/page) margin boxes ([#38](https://github.com/rishabh30Gupta/leanpdf/issues/38)) ([ea08e9c](https://github.com/rishabh30Gupta/leanpdf/commit/ea08e9c5b6892f7fbf3297e38a087f1665d459f4))
+
 ## [0.3.0](https://github.com/rishabh30Gupta/leanpdf/compare/v0.2.0...v0.3.0) (2026-12-27)
 
 
