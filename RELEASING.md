@@ -45,17 +45,25 @@ workflow) is a dry run: it builds every file and publishes nothing.
 ## Automatic merges
 
 The [Auto-merge workflow](.github/workflows/auto-merge.yml) runs every hour and turns on GitHub's auto-merge for
-every open Dependabot pull request and for the release pull request. GitHub merges each one as soon as all the
-checks below have passed on it; if any fails, the pull request stays open for a person. So a security advisory
+every open Dependabot pull request, for the release pull request, and for a contributor's pull request once the
+owner has approved its latest commit. GitHub merges each one as soon as all the checks below have passed on it; if
+any fails, or the branch conflicts with `main`, the pull request stays open for a person. So a security advisory
 against a dependency or the base image goes from Dependabot's pull request to a published release with no one
 involved, and only through the same tests and scans as any other change.
 
+- **Contributors' pull requests:** checks run on them straight away (Settings → Actions → General asks for
+  approval only for accounts that are new to GitHub). Review it, press **Approve**, and it merges within the hour
+  once it is green. If the author pushes again, GitHub turns auto-merge off and dismisses the approval, so the new
+  commits are reviewed too.
+- **Up to date with `main`:** a pull request must be up to date with `main` before it merges, so two that each pass
+  alone cannot break `main` together. The workflow updates waiting pull requests that have fallen behind, which
+  runs their checks again; a fork that does not allow edits by maintainers has to be updated by its author.
 - **Stop one:** add the label `hold` before it merges.
 - **What is not automatic:** a vulnerability in leanpdf's own code (CodeQL, fuzzing) needs a fix written by a
   person, and a dependency update that breaks a check needs one too.
 
 `main` is protected by a ruleset (Settings → Rules → Rulesets → `main`): changes only through pull requests, no
-force pushes or deletion, and these checks must pass, reported by GitHub Actions (and the last one by code scanning):
+force pushes or deletion, branches up to date with `main`, and these checks must pass, reported by GitHub Actions (and the last one by code scanning):
 
 | Workflow | Required checks |
 |---|---|

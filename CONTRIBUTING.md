@@ -61,7 +61,8 @@ Merging into `main` requires these checks, run automatically on every pull reque
 Every pull request is reviewed before it merges. A reviewer is a maintainer who is not the author; while the
 project has one maintainer, the maintainer reviews contributors' pull requests, and the required checks review the
 maintainer's own (see GOVERNANCE.md). Automated pull requests (Dependabot, release-please) are reviewed by the
-required checks.
+required checks. Once the maintainer approves a contributor's pull request it merges by itself as soon as every
+required check passes; pushing new commits after the approval needs a new one.
 
 The reviewer checks, and a pull request is accepted only when all of these hold:
 

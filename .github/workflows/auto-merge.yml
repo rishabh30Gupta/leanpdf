@@ -1,13 +1,23 @@
 name: Auto-merge
 
-# Turns on auto-merge for Dependabot's pull requests and for the release PR. GitHub then merges each one by
-# itself as soon as every check that main requires has passed (the ruleset in RELEASING.md); if a check fails, the
-# pull request stays open for a person. Label a pull request "hold" to stop it merging by itself.
+# Turns on auto-merge for Dependabot's pull requests, for the release PR, and for contributors' pull requests that
+# the repository owner has approved. GitHub then merges each one by itself as soon as every check that main requires
+# has passed (the ruleset in RELEASING.md); if a check fails, or the branch conflicts with main, the pull request
+# stays open for a person. Label a pull request "hold" to stop it merging by itself.
+#
+# A contributor's pull request is only picked up when the owner's latest review is an approval of the commit at
+# its head. If the contributor pushes again, GitHub turns auto-merge off and dismisses the approval, so the new
+# commits need a new approval.
+#
+# main requires a pull request to be up to date with it before it merges, so two pull requests that each pass
+# alone cannot break main together. This job updates every pull request that is waiting to merge but has fallen
+# behind main, which re-runs its checks. A fork whose owner has not allowed maintainers to edit it cannot be
+# updated from here: its author has to press "Update branch".
 #
 # Merged dependency fixes become a release PR, which is merged the same way, so a patched dependency reaches
 # GitHub, GHCR and PyPI with no one involved, but only after the full test and security suite has passed.
 #
-# It runs on a schedule, not on Dependabot's pull requests, because workflows that Dependabot starts get a
+# It runs on a schedule, not on pull request events, because workflows that Dependabot or a fork starts get a
 # read-only token and no secrets. It acts as the release app so that its merges start the workflows on main
 # (release-please, the container image); merges made with the workflow's own token would not.
 
@@ -49,21 +59,26 @@ jobs:
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-      - name: Turn on auto-merge for Dependabot and release pull requests
+      - name: Turn on auto-merge for Dependabot, release and approved pull requests
         if: steps.app.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
           RELEASE_APP: app/${{ steps.token.outputs.app-slug }}
         run: |
           gh pr list --repo "$REPO" --state open --limit 100 \
-            --json number,title,author,labels,isDraft,autoMergeRequest \
+            --json number,title,author,labels,isDraft,autoMergeRequest,headRefOid,reviews \
             --jq '.[] | select(.isDraft | not) | select(.autoMergeRequest == null)
-                  | select(.author.login == "app/dependabot" or .author.login == env.RELEASE_APP)
                   | select([.labels[].name] | index("hold") | not)
+                  | . as $pr
+                  | ([.reviews[] | select(.author.login == env.OWNER and .state != "COMMENTED")] | last) as $review
+                  | select(.author.login == "app/dependabot" or .author.login == env.RELEASE_APP
+                           or ($review != null and $review.state == "APPROVED"
+                               and $review.commit.oid == $pr.headRefOid))
                   | "\(.number)\t\(.title)"' > prs.tsv
           if [ ! -s prs.tsv ]; then
-            echo "No new Dependabot or release pull requests." >> "$GITHUB_STEP_SUMMARY"
+            echo "No pull requests to turn auto-merge on for." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           failed=0
@@ -76,3 +91,22 @@ jobs:
             fi
           done < prs.tsv
           exit "$failed"
+      - name: Bring waiting pull requests up to date with main
+        if: steps.app.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh pr list --repo "$REPO" --state open --limit 100 \
+            --json number,title,autoMergeRequest,mergeStateStatus,isCrossRepository,maintainerCanModify \
+            --jq '.[] | select(.autoMergeRequest != null) | select(.mergeStateStatus == "BEHIND")
+                  | "\(.number)\t\(.isCrossRepository and (.maintainerCanModify | not))\t\(.title)"' > behind.tsv
+          while IFS=$'\t' read -r number locked title; do
+            if [ "$locked" = true ]; then
+              echo "- #$number $title: behind main; its author has to press Update branch" >> "$GITHUB_STEP_SUMMARY"
+            elif gh pr update-branch "$number" --repo "$REPO"; then
+              echo "- #$number $title: updated with main, checks run again" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::could not update #$number with main"
+            fi
+          done < behind.tsv
