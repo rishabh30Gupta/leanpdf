@@ -47,7 +47,7 @@ file system, so it is safe to run on documents that contain untrusted text.
 
 ## Quick start
 
-**Python** (wheels for Linux, macOS and Windows on the [release page](https://github.com/rishabh30Gupta/leanpdf/releases/latest))
+**Python** (wheels for Linux and Windows on the [release page](https://github.com/rishabh30Gupta/leanpdf/releases/latest))
 
 ```python
 import leanpdf
@@ -144,7 +144,7 @@ and workflow that built it.
 
 | Stage | What runs |
 |---|---|
-| **Test** | Unit, layout and hostile-input tests on Linux, macOS and Windows; the minimum Rust version; Python wheels on Python 3.10 and 3.13; every example PDF checked with qpdf |
+| **Test** | Unit, layout and hostile-input tests on Linux and Windows; the minimum Rust version; Python wheels on Python 3.10 and 3.13; every example PDF checked with qpdf |
 | **Scan** | CodeQL, cargo-audit (RustSec), cargo-deny (licences and sources), OSV-Scanner, Gitleaks, zizmor for the workflows, dependency review on pull requests, OpenSSF Scorecard; dependencies and the published images are rescanned daily |
 | **Fuzz** | libFuzzer on the renderer, on every pull request that changes the code and weekly |
 | **Container** | Built and smoke-tested locked down on every pull request (read-only, no capabilities), then scanned with Trivy; on `main`, built for amd64 and arm64, pushed to GHCR with an SBOM and SLSA provenance, and signed with cosign |
@@ -252,7 +252,7 @@ order:
 7. **Documents:** a PDF outline from headings, internal links (`href="#id"`), and tagged PDF and PDF/A for
    accessibility and archiving.
 8. **Text shaping:** right-to-left scripts and complex shaping.
-9. **Distribution:** wheels for Linux, macOS and Windows on PyPI, and the crate on crates.io.
+9. **Distribution:** wheels for Linux and Windows on PyPI, and the crate on crates.io.
 
 Each step keeps the same rules: no network or file access unless the caller provides it, bounded time and memory
 for any input, and output that stays the same for documents that already render well.
