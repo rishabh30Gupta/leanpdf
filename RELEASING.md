@@ -26,7 +26,7 @@ Releases are automatic. Nobody bumps versions, writes changelogs, builds or uplo
 3. **It merges itself once its checks pass** (see "Automatic merges" below; label it `hold` to wait and merge
    it yourself). release-please then creates the `vX.Y.Z` tag and a GitHub release whose
    notes are the changelog. The tag starts the [Release workflow](.github/workflows/release.yml), which adds:
-   - `leanpdf` and `leanpdf-server` binaries for Linux x86_64 and arm64 (static), macOS arm64 and Windows x86_64
+   - `leanpdf` and `leanpdf-server` binaries for Linux x86_64 and arm64 (static) and Windows x86_64
    - Python wheels for the same platforms, plus the source distribution
    - `SHA256SUMS`, with signed build provenance for every file
    - `SHA256SUMS.sigstore.json`, a cosign signature of `SHA256SUMS`, and `leanpdf-X.Y.Z.intoto.jsonl`, the build
@@ -35,8 +35,8 @@ Releases are automatic. Nobody bumps versions, writes changelogs, builds or uplo
      with cosign
    - the release on PyPI, and on crates.io once that is switched on
 
-   GitHub's macOS runners are sometimes unavailable for hours. Then the release goes out without the macOS files
-   and says so in its notes; every Linux and Windows file is required.
+   There are no macOS builds: GitHub's free macOS runners were too often unavailable for hours, which held up
+   every release and test run.
 
 You can still release by hand: set the version in `[workspace.package]` in `Cargo.toml`, run `cargo check`,
 merge, then push a matching `vX.Y.Z` tag. Running the Release workflow by hand (Actions → Release → Run
@@ -72,8 +72,7 @@ force pushes or deletion, branches up to date with `main`, and these checks must
 | Code scanning | `CodeQL`, which GitHub's code scanning posts and fails when a pull request adds a new alert |
 | PR title | `Conventional title` |
 
-macOS tests run but are not required, because GitHub's macOS runners are sometimes unavailable for hours. The
-container build and the fuzzer run only when the code they cover changes, so they are not required either; they
+The container build and the fuzzer run only when the code they cover changes, so they are not required; they
 still block a merge when they run and fail, because auto-merge waits for every check that runs. If you rename a
 job, update the ruleset, or pull requests will wait for a check that never comes.
 
