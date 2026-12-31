@@ -11,7 +11,7 @@ COPY src ./src
 COPY tests ./tests
 RUN PYO3_NO_PYTHON=1 cargo build --locked --release --lib --features python
 
-FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 # wkhtmltopdf has no Debian 13 package; its last release (bookworm build) is used, checked against its SHA-256
 ARG WKHTMLTOX_SHA256=98ba0d157b50d36f23bd0dedf4c0aa28c7b0c50fcdcdc54aa5b6bbba81a3941d
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates libatomic1 \
